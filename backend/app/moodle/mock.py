@@ -1,0 +1,147 @@
+"""Демо-клиент Moodle для браузера: реальный HTTP не используется."""
+
+from __future__ import annotations
+
+import asyncio
+import itertools
+import random
+import time
+
+from app.moodle.base import MoodleClient
+from app.moodle.errors import AuthExpired
+from app.moodle.models import Conversation, Message, SiteInfo
+
+_SEED = [
+    ("Анна Петрова", "Преподаватель", [
+        "Добрый день! Курсовая работа загружена, посмотрите, пожалуйста, введение.",
+        "Да, увидела. Вернусь с комментариями завтра до обеда.",
+        "Спасибо!",
+    ]),
+    ("Куратор группы", "Куратор", [
+        "Напоминаю: пересдача по философии в четверг в 12:00, ауд. 305.",
+        "Понял, спасибо!",
+    ]),
+    ("Дмитрий Соколов", "Одногруппник", [
+        "Скинь, пожалуйста, конспект по базам данных за прошлую пару",
+        "Сейчас поищу в тетради",
+        "Выручил, спасибо 🙏",
+    ]),
+    ("Деканат факультета", "Деканат", [
+        "Ваша справка готова, можно забрать на кафедре.",
+    ]),
+    ("Методист кафедры", "Методист", [
+        "Тест по модулю 2 открыт до воскресенья.",
+        "Поняла, спасибо за напоминание.",
+    ]),
+]
+
+
+class MockMoodleClient(MoodleClient):
+    """Состояние живёт в процессе: переписка и отправка ведут себя реалистично."""
+
+    _store: dict[str, "MockMoodleClient"] = {}
+
+    def __init__(self, key: str = "demo") -> None:
+        self.key = key
+        if key not in self._store:
+            self._seed()
+            self._store[key] = self
+        else:
+            self.__dict__.update(self._store[key].__dict__)
+
+    def _seed(self) -> None:
+        self.chat: dict[int, list[Message]] = {}
+        self.conv: dict[int, Conversation] = {}
+        clock = int(time.time())
+        msg_id = itertools.count(1)
+        for conv_index, (name, _hint, lines) in enumerate(_SEED, start=1):
+            self.conv[conv_index] = Conversation(
+                id=conv_index,
+                name=name,
+                unread=2 if conv_index == 1 else (1 if conv_index == 3 else 0),
+                member_ids=[1000 + conv_index],
+            )
+            messages: list[Message] = []
+            for line_index, line in enumerate(lines):
+                mine = line_index % 2 == 1
+                messages.append(
+                    Message(
+                        id=next(msg_id),
+                        conversation_id=conv_index,
+                        sender_id=0 if mine else 1000 + conv_index,
+                        sender_name="Вы" if mine else name,
+                        text=line,
+                        time=clock - (len(lines) - line_index) * 3600 - conv_index * 600,
+                        mine=mine,
+                    )
+                )
+            self.chat[conv_index] = messages
+            last = messages[-1]
+            self.conv[conv_index].last_message = last.text
+            self.conv[conv_index].last_time = last.time
+
+    def _persist(self) -> None:
+        MockMoodleClient._store[self.key] = self
+
+    async def aclose(self) -> None:  # noqa: D102
+        self._persist()
+
+    async def site_info(self) -> SiteInfo:  # noqa: D102
+        await asyncio.sleep(0.05)
+        return SiteInfo(
+            site_name="Демо-университет",
+            user_id=1,
+            username="demo",
+            fullname="Демо Студент",
+            functions=[
+                "core_message_get_conversations",
+                "core_message_get_conversation_messages",
+                "core_message_send_messages_to_conversation",
+            ],
+        )
+
+    async def list_conversations(
+        self, offset: int = 0, limit: int = 30
+    ) -> tuple[list[Conversation], bool]:  # noqa: D102
+        await asyncio.sleep(0.12)
+        items = sorted(self.conv.values(), key=lambda c: c.last_time, reverse=True)
+        page = items[offset : offset + limit]
+        return [Conversation(**vars(c)) for c in page], offset + limit < len(items)
+
+    async def get_messages(
+        self, conversation_id: int, limit: int = 30, offset: int = 0
+    ) -> tuple[list[Message], bool]:  # noqa: D102
+        await asyncio.sleep(0.1)
+        if conversation_id not in self.chat:
+            raise AuthExpired("Диалог не найден")
+        messages = self.chat[conversation_id]
+        end = len(messages) - offset
+        start = max(0, end - limit)
+        page = messages[start:end] if end > 0 else []
+        self.conv[conversation_id].unread = 0
+        self._persist()
+        return [Message(**vars(m)) for m in page], start > 0
+
+    async def send_message(self, conversation_id: int, text: str) -> int:  # noqa: D102
+        await asyncio.sleep(random.uniform(0.1, 0.35))
+        messages = self.chat.setdefault(conversation_id, [])
+        new_id = (messages[-1].id + 1) if messages else 1
+        message = Message(
+            id=new_id,
+            conversation_id=conversation_id,
+            sender_id=0,
+            sender_name="Вы",
+            text=text,
+            time=int(time.time()),
+            mine=True,
+        )
+        messages.append(message)
+        conv = self.conv.get(conversation_id)
+        if conv:
+            conv.last_message = text
+            conv.last_time = message.time
+        self._persist()
+
+        # Имитация ответа собеседника через минуту-две реального времени не нужна:
+        # для проверки планировщика достаточно сохранённого сообщения.
+        return new_id

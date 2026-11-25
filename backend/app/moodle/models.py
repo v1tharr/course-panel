@@ -1,0 +1,45 @@
+"""Модели, общие для REST- и mock-клиентов Moodle."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+
+
+@dataclass
+class SiteInfo:
+    site_name: str
+    user_id: int
+    username: str
+    fullname: str
+    functions: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class Conversation:
+    id: int
+    name: str
+    last_message: str = ""
+    last_time: int = 0
+    unread: int = 0
+    member_ids: list[int] = field(default_factory=list)
+    is_group: bool = False
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class Message:
+    id: int
+    conversation_id: int
+    sender_id: int
+    sender_name: str
+    text: str
+    time: int
+    mine: bool = False
+
+    def to_dict(self) -> dict:
+        return asdict(self)

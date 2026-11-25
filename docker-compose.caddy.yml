@@ -1,0 +1,27 @@
+# HTTPS для Mini App: Telegram требует публичный https-адрес.
+# Запуск: docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d
+services:
+  app:
+    ports: []          # наружу выходит только Caddy
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: course-panel-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?Укажите DOMAIN в .env, например moodle.example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  caddy_data:
+  caddy_config:

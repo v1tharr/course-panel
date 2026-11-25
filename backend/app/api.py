@@ -1,0 +1,386 @@
+"""HTTP API Mini App."""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from app import db
+from app.auth import TgUser, current_user
+from app.config import settings
+from app.moodle.errors import AuthExpired, MoodleError, UnknownResult
+from app.moodle.rest import MoodleRestClient
+from app.moodle.urlcheck import check_allowed
+from app.service import MOCK_PREFIX, box, client_for, is_mock
+
+log = logging.getLogger("app.api")
+router = APIRouter(prefix="/api")
+
+MAX_TEXT = 4000
+MAX_PER_USER = 200
+
+
+# --- схемы ------------------------------------------------------------------
+
+
+class ConnectIn(BaseModel):
+    base_url: str = Field(default="", max_length=300)
+    username: str = Field(default="", max_length=200)
+    password: str = Field(default="", max_length=500)
+    timezone: str | None = Field(default=None, max_length=64)
+    demo: bool = False
+
+
+class CheckIn(BaseModel):
+    base_url: str = Field(max_length=300)
+
+
+class SendIn(BaseModel):
+    text: str = Field(min_length=1, max_length=MAX_TEXT)
+
+
+class ScheduleIn(BaseModel):
+    conversation_id: int
+    text: str = Field(min_length=1, max_length=MAX_TEXT)
+    send_at: int  # UTC epoch seconds
+
+
+class ScheduleEditIn(BaseModel):
+    text: str | None = Field(default=None, min_length=1, max_length=MAX_TEXT)
+    send_at: int | None = None
+
+
+class RetryIn(BaseModel):
+    send_at: int | None = None
+
+
+class TzIn(BaseModel):
+    timezone: str = Field(max_length=64)
+
+
+# --- вспомогательное --------------------------------------------------------
+
+
+def _fail(exc: MoodleError) -> HTTPException:
+    status = {
+        "auth_expired": 401,
+        "invalid_credentials": 401,
+        "not_allowed": 403,
+        "permission_denied": 403,
+        "mobile_api_disabled": 502,
+        "server_unreachable": 502,
+        "unknown_result": 504,
+    }.get(exc.code, 502)
+    return HTTPException(status_code=status, detail=exc.to_dict())
+
+
+def _valid_tz(name: str | None) -> str | None:
+    if not name:
+        return None
+    try:
+        ZoneInfo(name)
+        return name
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+
+
+def _public_conn(conn: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "base_url": "" if is_mock(conn["base_url"]) else conn["base_url"],
+        "demo": is_mock(conn["base_url"]),
+        "site_name": conn["site_name"],
+        "fullname": conn["fullname"],
+        "username": conn["username"],
+        "status": conn["status"],
+        "timezone": conn["timezone"],
+    }
+
+
+def _public_sched(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "conversation_id": row["conversation_id"],
+        "text": row["text"],
+        "send_at": row["send_at"],
+        "status": row["status"],
+        "error_code": row["error_code"],
+        "error_message": row["error_message"],
+    }
+
+
+async def _need_conn(user: TgUser) -> dict[str, Any]:
+    conn = await db.get_connection(user.id)
+    if conn is None:
+        raise HTTPException(status_code=404, detail={"code": "not_connected", "message": "Аккаунт Moodle не подключён"})
+    return conn
+
+
+async def _with_client(user: TgUser):
+    conn = await _need_conn(user)
+    if conn["status"] != "active":
+        raise HTTPException(status_code=401, detail=AuthExpired().to_dict())
+    return conn, client_for(conn)
+
+
+async def _guard(conn: dict[str, Any], exc: MoodleError) -> HTTPException:
+    if isinstance(exc, AuthExpired):
+        await db.set_connection_status(conn["id"], "expired")
+    return _fail(exc)
+
+
+# --- служебное --------------------------------------------------------------
+
+
+@router.get("/config")
+async def config(user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    return {
+        "dev_mode": settings.dev_mode,
+        "demo_available": settings.dev_mode,
+        "allowed_hosts": list(settings.allowed_moodle_hosts),
+        "user": {"id": user.id, "name": user.first_name, "dev": user.dev},
+    }
+
+
+@router.get("/session")
+async def session(user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    conn = await db.get_connection(user.id)
+    return {"connected": conn is not None, "connection": _public_conn(conn) if conn else None}
+
+
+# --- подключение ------------------------------------------------------------
+
+
+@router.post("/moodle/check")
+async def moodle_check(body: CheckIn, user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    """Проверяет адрес и мобильный сервис без логина."""
+    import httpx
+
+    try:
+        base = check_allowed(body.base_url)
+    except MoodleError as exc:
+        raise _fail(exc) from exc
+
+    url = f"{base}/lib/ajax/service-nologin.php?info=tool_mobile_get_public_config"
+    payload = [{"index": 0, "methodname": "tool_mobile_get_public_config", "args": {}}]
+    try:
+        async with httpx.AsyncClient(timeout=settings.moodle_timeout_s, verify=settings.verify_tls or settings.dev_mode) as c:
+            resp = await c.post(url, json=payload)
+        data = resp.json()[0]
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "server_unreachable", "message": "Не удалось связаться с Moodle по этому адресу"},
+        ) from exc
+    if data.get("error"):
+        raise HTTPException(status_code=502, detail={"code": "server_unreachable", "message": "Moodle не отдал публичную конфигурацию"})
+    cfg = data.get("data") or {}
+    if not cfg.get("enablewebservices") or not cfg.get("enablemobilewebservice"):
+        raise _fail_mobile_disabled()
+    login_type = int(cfg.get("typeoflogin") or 1)
+    return {
+        "base_url": base,
+        "site_name": cfg.get("sitename") or "",
+        "logo_url": cfg.get("logourl") or cfg.get("compactlogourl") or "",
+        "login_type": login_type,  # 1 app, 2 browser, 3 embedded
+        "password_login_supported": True,
+        "maintenance": bool(cfg.get("maintenanceenabled")),
+    }
+
+
+def _fail_mobile_disabled() -> HTTPException:
+    from app.moodle.errors import MobileApiDisabled
+
+    return _fail(MobileApiDisabled())
+
+
+@router.post("/moodle/connect")
+async def moodle_connect(body: ConnectIn, user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    tz = _valid_tz(body.timezone)
+
+    if body.demo:
+        if not settings.dev_mode:
+            raise HTTPException(status_code=403, detail={"code": "not_allowed", "message": "Демо доступно только в DEV_MODE"})
+        conn = await db.upsert_connection(
+            user.id, f"{MOCK_PREFIX}demo", box.encrypt("demo"), 1, "demo", "Демо Студент", "Демо-университет", tz
+        )
+        return {"connection": _public_conn(conn)}
+
+    if not body.username or not body.password:
+        raise HTTPException(status_code=422, detail={"code": "invalid_credentials", "message": "Введите логин и пароль"})
+    try:
+        base = check_allowed(body.base_url)
+        token = await MoodleRestClient.fetch_token(base, body.username.strip(), body.password)
+        # пароль после этого вызова нигде не используется и не сохраняется
+        client = MoodleRestClient(base, token)
+        try:
+            info = await client.site_info()
+        finally:
+            await client.aclose()
+    except MoodleError as exc:
+        raise _fail(exc) from exc
+
+    required = {
+        "core_message_get_conversations",
+        "core_message_send_messages_to_conversation",
+    }
+    missing = sorted(required - set(info.functions))
+    conn = await db.upsert_connection(
+        user.id, base, box.encrypt(token), info.user_id, info.username, info.fullname, info.site_name, tz
+    )
+    out: dict[str, Any] = {"connection": _public_conn(conn)}
+    if missing:
+        out["warning"] = "Для вашей роли в Moodle недоступны вызовы: " + ", ".join(missing)
+    return out
+
+
+@router.post("/moodle/disconnect")
+async def moodle_disconnect(user: TgUser = Depends(current_user)) -> dict[str, bool]:
+    await db.delete_connection(user.id)
+    return {"ok": True}
+
+
+@router.post("/profile/timezone")
+async def set_tz(body: TzIn, user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    tz = _valid_tz(body.timezone)
+    if not tz:
+        raise HTTPException(status_code=422, detail="Неизвестный часовой пояс")
+    conn = await _need_conn(user)
+    await db.set_timezone(conn["id"], tz)
+    return {"timezone": tz}
+
+
+# --- сообщения --------------------------------------------------------------
+
+
+@router.get("/conversations")
+async def conversations(offset: int = 0, limit: int = 30, user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    conn, client = await _with_client(user)
+    try:
+        items, has_more = await client.list_conversations(offset=max(0, offset), limit=min(max(1, limit), 50))
+    except MoodleError as exc:
+        raise await _guard(conn, exc) from exc
+    finally:
+        await client.aclose()
+    pending = {r["conversation_id"] for r in await db.list_scheduled(conn["id"]) if r["status"] in {"pending", "sending"}}
+    out = []
+    for c in items:
+        d = c.to_dict()
+        d["has_scheduled"] = c.id in pending
+        out.append(d)
+    return {"items": out, "has_more": has_more, "unread_total": sum(c.unread for c in items)}
+
+
+@router.get("/conversations/{conversation_id}/messages")
+async def messages(conversation_id: int, offset: int = 0, limit: int = 30, user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    conn, client = await _with_client(user)
+    try:
+        items, has_more = await client.get_messages(conversation_id, limit=min(max(1, limit), 50), offset=max(0, offset))
+    except MoodleError as exc:
+        raise await _guard(conn, exc) from exc
+    finally:
+        await client.aclose()
+    scheduled = [_public_sched(r) for r in await db.list_scheduled(conn["id"], conversation_id)]
+    return {"items": [m.to_dict() for m in items], "has_more": has_more, "scheduled": scheduled}
+
+
+@router.post("/conversations/{conversation_id}/send")
+async def send(conversation_id: int, body: SendIn, user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    conn, client = await _with_client(user)
+    try:
+        msg_id = await client.send_message(conversation_id, body.text.strip())
+    except UnknownResult as exc:
+        raise _fail(exc) from exc
+    except MoodleError as exc:
+        raise await _guard(conn, exc) from exc
+    finally:
+        await client.aclose()
+    return {"ok": True, "message_id": msg_id}
+
+
+# --- отложенные -------------------------------------------------------------
+
+
+def _check_future(send_at: int) -> None:
+    if send_at < db.now() + 20:
+        raise HTTPException(status_code=422, detail="Время отправки должно быть в будущем")
+    if send_at > db.now() + 366 * 86400:
+        raise HTTPException(status_code=422, detail="Слишком далёкая дата (максимум год)")
+
+
+@router.post("/scheduled")
+async def schedule(body: ScheduleIn, user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    conn = await _need_conn(user)
+    _check_future(body.send_at)
+    active = [r for r in await db.list_scheduled(conn["id"]) if r["status"] in {"pending", "sending"}]
+    if len(active) >= MAX_PER_USER:
+        raise HTTPException(status_code=429, detail="Слишком много запланированных сообщений")
+    row = await db.add_scheduled(conn["id"], body.conversation_id, body.text.strip(), body.send_at)
+    return {"item": _public_sched(row)}
+
+
+@router.get("/scheduled")
+async def scheduled_list(user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    conn = await _need_conn(user)
+    return {"items": [_public_sched(r) for r in await db.list_scheduled(conn["id"])]}
+
+
+async def _own_sched(user: TgUser, sched_id: int) -> tuple[dict[str, Any], dict[str, Any]]:
+    conn = await _need_conn(user)
+    row = await db.get_scheduled(sched_id)
+    if row is None or row["connection_id"] != conn["id"]:
+        raise HTTPException(status_code=404, detail="Задание не найдено")
+    return conn, row
+
+
+@router.patch("/scheduled/{sched_id}")
+async def schedule_edit(sched_id: int, body: ScheduleEditIn, user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    await _own_sched(user, sched_id)
+    if body.send_at is not None:
+        _check_future(body.send_at)
+    ok = await db.update_pending(sched_id, body.text.strip() if body.text else None, body.send_at)
+    if not ok:
+        raise HTTPException(status_code=409, detail="Сообщение уже отправляется или отправлено")
+    row = await db.get_scheduled(sched_id)
+    assert row is not None
+    return {"item": _public_sched(row)}
+
+
+@router.delete("/scheduled/{sched_id}")
+async def schedule_cancel(sched_id: int, user: TgUser = Depends(current_user)) -> dict[str, bool]:
+    await _own_sched(user, sched_id)
+    if not await db.cancel_pending(sched_id):
+        raise HTTPException(status_code=409, detail="Сообщение уже отправляется или отправлено")
+    return {"ok": True}
+
+
+@router.post("/scheduled/{sched_id}/retry")
+async def schedule_retry(sched_id: int, body: RetryIn, user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    """Повторная отправка — только по явному решению пользователя."""
+    conn, row = await _own_sched(user, sched_id)
+    if conn["status"] != "active":
+        raise HTTPException(status_code=401, detail=AuthExpired().to_dict())
+    when = body.send_at or db.now() + 1
+    if not await db.retry(sched_id, when):
+        raise HTTPException(status_code=409, detail="Для этого сообщения повтор недоступен")
+    row = await db.get_scheduled(sched_id)
+    assert row is not None
+    return {"item": _public_sched(row)}
+
+
+@router.post("/scheduled/{sched_id}/resolve")
+async def schedule_resolve(sched_id: int, user: TgUser = Depends(current_user)) -> dict[str, bool]:
+    """«Я проверил диалог, сообщение дошло»."""
+    await _own_sched(user, sched_id)
+    if not await db.mark_resolved(sched_id):
+        raise HTTPException(status_code=409, detail="Действие недоступно")
+    return {"ok": True}
+
+
+@router.get("/health")
+async def health() -> dict[str, Any]:
+    return {"ok": True, "time": datetime.now(timezone.utc).isoformat()}
