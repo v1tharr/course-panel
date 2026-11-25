@@ -98,7 +98,7 @@ class MoodleRestClient(MoodleClient):
 
         url = f"{self.base_url}/webservice/rest/server.php"
         try:
-            resp = await self._client.post(url, data=payload)
+            resp = await self._client.post(url, data=dict(payload))
         except httpx.TimeoutException as exc:
             if ambiguous:
                 raise UnknownResult() from exc
