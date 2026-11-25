@@ -85,3 +85,22 @@ async def test_get_messages_uses_convid_newest_and_member_names():
     assert [m.text for m in msgs] == ["привет", "ответ"]      # от старых к новым
     assert msgs[0].sender_name == "Анна" and msgs[1].mine and not more
     await c.aclose()
+
+
+@pytest.mark.asyncio
+async def test_private_conversation_name_comes_from_other_member():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"conversations": [
+            {"id": 1, "name": None, "type": 1, "membercount": 2, "unreadcount": 0,
+             "members": [{"id": 9, "fullname": "Иванова Анна Сергеевна"}], "messages": []},
+            {"id": 2, "name": "", "type": 1, "membercount": 2, "unreadcount": 0,
+             "members": [{"id": 1, "fullname": "Я Сам"}, {"id": 8, "fullname": "Петров Пётр"}], "messages": []},
+            {"id": 3, "name": "Группа 101", "type": 2, "membercount": 12, "unreadcount": 0,
+             "members": [], "messages": []}]})
+
+    c, tr = _client(handler)
+    await c._client.aclose(); c._client = httpx.AsyncClient(transport=tr)
+    items, _ = await c.list_conversations()
+    assert [i.name for i in items] == ["Иванова Анна Сергеевна", "Петров Пётр", "Группа 101"]
+    assert [i.is_group for i in items] == [False, False, True]
+    await c.aclose()

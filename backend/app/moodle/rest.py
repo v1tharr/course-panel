@@ -204,16 +204,24 @@ class MoodleRestClient(MoodleClient):
         for item in raw:
             messages = item.get("messages") or []
             last = messages[-1] if messages else {}
-            members = [int(m.get("id") or 0) for m in (item.get("members") or [])]
+            members = item.get("members") or []
+            others = [
+                str(m.get("fullname") or "").strip()
+                for m in members
+                if int(m.get("id") or 0) != self.user_id and (m.get("fullname") or "").strip()
+            ]
+            is_group = int(item.get("type") or 1) == 2 or int(item.get("membercount") or 0) > 2
+            # у личных диалогов name пустой: берём ФИО собеседника
+            name = str(item.get("name") or "").strip() or ", ".join(others[:3]) or "Диалог"
             out.append(
                 Conversation(
                     id=int(item.get("id") or 0),
-                    name=str(item.get("name") or "Диалог"),
+                    name=name,
                     last_message=plain_text(last.get("text")) or "",
                     last_time=int(last.get("timecreated") or 0),
                     unread=int(item.get("unreadcount") or 0),
-                    member_ids=[m for m in members if m],
-                    is_group=bool(item.get("ismultiple") or int(item.get("membercount") or 0) > 2),
+                    member_ids=[int(m.get("id") or 0) for m in members if m.get("id")],
+                    is_group=is_group,
                 )
             )
         return out, has_more
