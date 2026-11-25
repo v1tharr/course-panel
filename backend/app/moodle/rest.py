@@ -194,7 +194,7 @@ class MoodleRestClient(MoodleClient):
             userid=self.user_id,
             limitfrom=offset,
             limitnum=limit + 1,
-            type="conversations",
+            type=1,  # MESSAGE_CONVERSATION_TYPE_INDIVIDUAL
         )
         raw = data.get("conversations") or []
         has_more = len(raw) > limit
@@ -218,72 +218,42 @@ class MoodleRestClient(MoodleClient):
             )
         return out, has_more
 
-    async def _legacy_messages(self, conversation_id: int, limit: int, offset: int) -> dict:
-        """Фолбэк для Moodle < 4.3: диалог как пара useridto/useridfrom."""
-        if not self.user_id:
-            await self.site_info()
-        members: list[int] = []
-        try:
-            info = await self._call(
-                "core_message_get_conversation_members", conversationid=conversation_id
-            )
-            members = [int(m.get("id") or 0) for m in (info.get("members") or [])]
-        except MoodleError:
-            members = []
-        other = next((m for m in members if m and m != self.user_id), 0)
-        if not other:
-            raise MoodleError("Не удалось определить собеседника в диалоге")
-        return await self._call(
-            "core_message_get_messages",
-            useridto=self.user_id,
-            useridfrom=other,
-            limitfrom=offset,
-            limitnum=limit + 1,
-            newestfirst=True,
-        )
-
     async def get_messages(
         self, conversation_id: int, limit: int = 30, offset: int = 0
     ) -> tuple[list[Message], bool]:
         if not self.user_id:
             await self.site_info()
-        try:
-            data = await self._call(
-                "core_message_get_conversation_messages",
-                currentuserid=self.user_id,
-                conversationid=conversation_id,
-                limitfrom=offset,
-                limitnum=limit + 1,
-                newestfirst=True,
-            )
-        except (PermissionDenied, MoodleError) as exc:
-            if isinstance(exc, AuthExpired | MobileApiDisabled):
-                raise
-            log.info("conversation_messages недоступен (%s), пробую legacy", exc)
-            data = await self._legacy_messages(conversation_id, limit, offset)
-
+        data = await self._call(
+            "core_message_get_conversation_messages",
+            currentuserid=self.user_id,
+            convid=conversation_id,
+            limitfrom=offset,
+            limitnum=limit + 1,
+            newest=True,
+        )
+        names = {
+            int(m.get("id") or 0): str(m.get("fullname") or "")
+            for m in (data.get("members") or [])
+        }
         raw = data.get("messages") or []
         has_more = len(raw) > limit
-        raw = raw[:limit]
+        # сортируем по времени сами: порядок ответа не считаем гарантированным
+        raw = sorted(raw, key=lambda m: (int(m.get("timecreated") or 0), int(m.get("id") or 0)), reverse=True)[:limit]
         out: list[Message] = []
         for item in raw:
             sender = int(item.get("useridfrom") or 0)
-            userfrom = item.get("userfrom") or {}
             out.append(
                 Message(
                     id=int(item.get("id") or 0),
                     conversation_id=conversation_id,
                     sender_id=sender,
-                    sender_name=str(
-                        userfrom.get("fullname")
-                        or ("Вы" if sender == self.user_id else "Собеседник")
-                    ),
+                    sender_name="Вы" if sender == self.user_id else (names.get(sender) or "Собеседник"),
                     text=plain_text(item.get("text")),
                     time=int(item.get("timecreated") or 0),
                     mine=sender == self.user_id,
                 )
             )
-        out.reverse()  # newestfirst=True → к старым в начале
+        out.reverse()  # от старых к новым
         return out, has_more
 
     async def send_message(self, conversation_id: int, text: str) -> int:
@@ -319,7 +289,7 @@ class MoodleRestClient(MoodleClient):
         if not self.user_id:
             await self.site_info()
         data = await self._call(
-            "core_message_get_conversation_members", conversationid=conversation_id
+            "core_message_get_conversation_members", userid=self.user_id, conversationid=conversation_id
         )
         for member in data.get("members") or []:
             mid = int(member.get("id") or 0)
