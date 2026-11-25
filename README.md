@@ -62,15 +62,57 @@ cd frontend && npm install && npm run dev      # http://localhost:5173
    ALLOWED_MOODLE_HOSTS=moodle.example.edu
    DEV_MODE=false
    ```
-4. **HTTPS.** Telegram открывает Mini App только по https.
-   - **VDS + Caddy** (сертификат автоматически): DNS-запись A на сервер, `DOMAIN=panel.example.com` в `.env`, затем
-     ```bash
-     docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d --build
-     ```
-   - **Свой nginx** — проксируйте на `127.0.0.1:8000`, в `MINI_APP_URL` укажите https-адрес.
-   - **Только для проверки** — туннель: `cloudflared tunnel --url http://localhost:8000`, его адрес в `MINI_APP_URL`.
+4. **HTTPS-адрес.** Telegram открывает Mini App только по https. Выберите способ хостинга из раздела ниже и впишите итоговый адрес в `MINI_APP_URL`.
 5. **Кнопка в боте.** Бот сам ставит кнопку меню «Course Panel». Дополнительно: `/setmenubutton` в BotFather. Затем `/start` → «Открыть Course Panel».
 6. **Проверка.** Откройте приложение из Telegram, введите адрес Moodle, логин и пароль. Пароль используется один раз для получения токена и не сохраняется.
+
+## Способы хоста
+
+Адрес нужен устройству, на котором открыт Telegram, а не только контейнеру. `TELEGRAM_PROXY` относится к другому: он нужен боту, чтобы достучаться до Bot API. Для открытия Mini App прокси не помогает.
+
+| Способ | Когда подходит | Адрес | Нужен домен |
+| --- | --- | --- | --- |
+| **A. Локально (WSL 2 + Docker Desktop) + Cloudflare Quick Tunnel** | проверка и личное использование, пока включён ПК | случайный, меняется при каждом запуске туннеля | нет |
+| **B. Локально или VDS + именованный Cloudflare Tunnel** | постоянный адрес без открытых портов и без своего сертификата | постоянный | да, домен в Cloudflare |
+| **C. VDS + Caddy** | продакшен на сервере с публичным IP | постоянный | да |
+
+Во всех способах: `DEV_MODE=false`, заполнены `OWNER_TELEGRAM_ID` и `ALLOWED_MOODLE_HOSTS`. Иначе адрес в интернете окажется без защиты.
+
+### A. Локально + Quick Tunnel
+
+Подходит для теста и личного использования. Приложение доступно, пока работают ПК, Docker и `cloudflared`. Cloudflare не гарантирует аптайм Quick Tunnel; регистрация не нужна.
+
+1. Установите [`cloudflared`](https://developers.cloudflare.com/tunnel/downloads/) (в WSL или на Windows).
+2. Поднимите приложение: `docker compose up -d --build`. Проверьте http://localhost:8000.
+3. В отдельном терминале: `cloudflared tunnel --url http://localhost:8000`. В выводе будет адрес вида `https://<случайное-имя>.trycloudflare.com`.
+4. Впишите его в `MINI_APP_URL` и пересоздайте контейнер: `docker compose up -d --force-recreate`. Бот при старте сам обновит кнопку меню.
+5. Откройте бота → `/start` → «Открыть Course Panel».
+
+Ограничения: адрес меняется при каждом перезапуске `cloudflared`, и тогда шаг 4 нужно повторить. Любой, кто знает адрес, может открыть страницу; данные защищены проверкой Telegram ID на бэкенде. Если `trycloudflare.com` недоступен у вас или у провайдера на устройстве с Telegram, используйте способ C.
+
+### B. Именованный Cloudflare Tunnel (постоянный адрес)
+
+Нужны аккаунт Cloudflare и домен, подключённый к Cloudflare. Пошагово — в [docs/CLOUDFLARE.md](docs/CLOUDFLARE.md). Кратко:
+
+1. В панели Cloudflare создайте туннель и скопируйте его токен.
+2. Добавьте маршрут: ваш поддомен → `http://app:8000`.
+3. В `.env`: `CLOUDFLARE_TUNNEL_TOKEN=...` и `MINI_APP_URL=https://panel.example.com`.
+4. Запуск:
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.cloudflared.yml up -d --build
+   ```
+
+В этом режиме порт приложения наружу не публикуется: трафик идёт только через туннель. Для `cloudflared` в контейнере прокси `TELEGRAM_PROXY` не применяется; доступность серверов Cloudflare с вашей сети проверьте отдельно.
+
+### C. VDS + Caddy
+
+DNS-запись A на сервер, `DOMAIN=panel.example.com` в `.env`, затем:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d --build
+```
+
+Caddy сам получает сертификат. Если у вас уже есть nginx, проксируйте на `127.0.0.1:8000`.
 
 ### Прокси для Telegram
 
@@ -132,6 +174,7 @@ backend/tests/      13 тестов: подпись, шифрование, оч�
 frontend/src/       App.tsx · api.ts · screens/{Connect,Home,Messages,Chat,Profile}.tsx · styles.css
 frontend/public/    icon.svg · icon-512.png (иконка бота)
 docs/LEGAL.md       торговые марки, 152-ФЗ, self-hosted
+docs/CLOUDFLARE.md  регистрация в Cloudflare и именованный туннель
 ```
 
 ## Лицензия
