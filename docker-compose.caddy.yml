@@ -2,7 +2,7 @@
 # Запуск: docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d
 services:
   app:
-    ports: []          # наружу выходит только Caddy
+    ports: !reset []   # наружу выходит только Caddy
     expose:
       - "8000"
 

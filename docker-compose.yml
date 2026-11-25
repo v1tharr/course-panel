@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     env_file: .env
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./data:/data
     # Прокси и внешние сервисы на хосте: из контейнера 127.0.0.1 — это сам контейнер.

@@ -1,0 +1,17 @@
+# Постоянный адрес через именованный Cloudflare Tunnel (нужен домен в Cloudflare).
+# Запуск: docker compose -f docker-compose.yml -f docker-compose.cloudflared.yml up -d --build
+services:
+  app:
+    ports: !reset []     # наружу не публикуем: трафик идёт только через туннель
+    expose:
+      - "8000"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: course-panel-cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Укажите CLOUDFLARE_TUNNEL_TOKEN в .env}
+    depends_on:
+      - app
