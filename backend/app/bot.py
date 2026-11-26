@@ -9,7 +9,7 @@ from typing import Any
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.aiohttp import AiohttpSession
-from aiogram.filters import CommandStart
+from aiogram.filters import Command, CommandStart
 from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -45,10 +45,17 @@ def build_bot() -> Bot:
 
 
 def _allowed(user_id: int) -> bool:
-    return settings.owner_telegram_id is not None and user_id == settings.owner_telegram_id
+    return user_id in settings.allowed_telegram_ids
 
 
 dp = Dispatcher()
+
+
+@dp.message(Command("id"))
+async def on_id(message: Message) -> None:
+    """Доступно всем: человек может узнать свой ID и передать его владельцу."""
+    if message.from_user:
+        await message.answer(f"Ваш Telegram ID: {message.from_user.id}")
 
 
 @dp.message(CommandStart())
@@ -81,6 +88,11 @@ async def notify_failure(telegram_id: int, sched: dict[str, Any]) -> None:
     }
     text = "⚠️ Course Panel: отложенная отправка не выполнена.\n" + reasons.get(sched["status"], "Отправка не удалась.")
     await _bot.send_message(telegram_id, text, reply_markup=_open_markup())
+
+
+async def send_neutral(telegram_id: int, text: str) -> None:
+    if _bot is not None:
+        await _bot.send_message(telegram_id, text, reply_markup=_open_markup())
 
 
 async def run(stop: asyncio.Event) -> None:

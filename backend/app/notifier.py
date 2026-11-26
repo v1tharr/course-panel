@@ -1,0 +1,80 @@
+"""Нейтральные уведомления о новых сообщениях.
+
+Опрос списка диалогов раз в несколько минут. Состояние хранит только числа
+(id последнего сообщения по диалогу), ни имён, ни текста в базу не попадает.
+В Telegram уходит одна фраза без отправителя и текста.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+
+from app import db
+from app.config import settings
+from app.moodle.errors import AuthExpired, MoodleError
+from app.service import client_for
+
+log = logging.getLogger("app.notifier")
+
+_send = None  # async callable(telegram_id: int, text: str) -> None
+
+
+def set_sender(fn) -> None:
+    global _send
+    _send = fn
+
+
+def decide(prev: dict[str, int] | None, current: dict[str, int], mine_last: set[str]) -> tuple[int, dict[str, int]]:
+    """Сколько диалогов получили новое входящее сообщение с прошлого опроса.
+
+    prev=None — первый опрос: только запоминаем точку отсчёта, ничего не шлём.
+    mine_last — диалоги, где последнее сообщение отправили мы сами.
+    """
+    if prev is None:
+        return 0, current
+    fresh = 0
+    for cid, last_id in current.items():
+        if last_id > prev.get(cid, 0) and cid not in mine_last:
+            fresh += 1
+    return fresh, current
+
+
+async def _check(conn: dict) -> None:
+    client = None
+    try:
+        client = client_for(conn)
+        items, _ = await client.list_conversations(offset=0, limit=50)
+        current = {str(c.id): c.last_message_id for c in items if c.last_message_id}
+        # без непрочитанных = уже прочитано или последнее написали мы: уведомлять не о чем
+        mine_last = {str(c.id) for c in items if c.unread == 0}
+        prev = json.loads(conn["notify_state"]) if conn.get("notify_state") else None
+        fresh, state = decide(prev, current, mine_last)
+        await db.set_notify_state(conn["id"], json.dumps(state))
+        if fresh and _send is not None:
+            text = "💬 Course Panel: новое сообщение." if fresh == 1 else f"💬 Course Panel: новых диалогов с сообщениями: {fresh}."
+            await _send(conn["telegram_id"], text)
+    except AuthExpired:
+        await db.set_connection_status(conn["id"], "expired")
+    except MoodleError as exc:
+        log.info("опрос уведомлений: %s", exc.code)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("опрос уведомлений: %s", type(exc).__name__)
+    finally:
+        if client is not None:
+            await client.aclose()
+
+
+async def run_forever(stop: asyncio.Event) -> None:
+    log.info("опрос новых сообщений, интервал %.0fс", settings.notify_poll_interval_s)
+    while not stop.is_set():
+        try:
+            for conn in await db.list_notify_connections():
+                await _check(conn)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("цикл уведомлений: %s", type(exc).__name__)
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=settings.notify_poll_interval_s)
+        except asyncio.TimeoutError:
+            pass

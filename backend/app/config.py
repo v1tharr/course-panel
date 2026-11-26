@@ -17,6 +17,19 @@ def _bool(raw: str | None, default: bool = False) -> bool:
     return str(raw).strip().lower() in {"1", "true", "yes", "on", "y"}
 
 
+def _id_set(raw: str | None, name: str) -> frozenset[int]:
+    """Строгий разбор списка Telegram ID: опечатка не должна тихо пропадать."""
+    out: set[int] = set()
+    for part in (raw or "").replace(";", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if not part.isdigit():
+            raise RuntimeError(f"{name}: '{part}' не похоже на Telegram ID (ожидаются числа через запятую)")
+        out.add(int(part))
+    return frozenset(out)
+
+
 def _host_list(raw: str | None) -> tuple[str, ...]:
     out: list[str] = []
     for part in (raw or "").replace(";", ",").split(","):
@@ -46,7 +59,8 @@ class Settings:
     encryption_key: str
     db_path: Path
     static_dir: Path
-    owner_telegram_id: int | None
+    allowed_telegram_ids: frozenset[int]
+    notify_poll_interval_s: float
     allowed_moodle_hosts: tuple[str, ...]
     telegram_proxy: str | None
     worker_interval_s: float
@@ -91,14 +105,14 @@ class Settings:
         if not dev_mode and not mini_app_url:
             raise RuntimeError("MINI_APP_URL обязателен вне DEV_MODE (https-адрес Mini App)")
 
-        owner_raw = (os.getenv("OWNER_TELEGRAM_ID") or "").strip()
-        if owner_raw and not owner_raw.lstrip("-").isdigit():
-            raise RuntimeError("OWNER_TELEGRAM_ID должен быть числом (ваш Telegram ID)")
-        owner = int(owner_raw) if owner_raw else None
-        if owner is None and not dev_mode:
+        # OWNER_TELEGRAM_ID оставлен как синоним для старых .env
+        ids = _id_set(os.getenv("ALLOWED_TELEGRAM_IDS"), "ALLOWED_TELEGRAM_IDS") | _id_set(
+            os.getenv("OWNER_TELEGRAM_ID"), "OWNER_TELEGRAM_ID"
+        )
+        if not ids and not dev_mode:
             raise RuntimeError(
-                "OWNER_TELEGRAM_ID обязателен: одна установка обслуживает один Telegram ID. "
-                "Свой ID можно узнать у @userinfobot."
+                "ALLOWED_TELEGRAM_IDS обязателен: укажите Telegram ID через запятую. "
+                "Свой ID можно узнать у @userinfobot или командой /id у вашего бота."
             )
         if not _host_list(os.getenv("ALLOWED_MOODLE_HOSTS")) and not dev_mode:
             warn.append("ALLOWED_MOODLE_HOSTS пуст: подключение к Moodle будет запрещено.")
@@ -112,7 +126,8 @@ class Settings:
             encryption_key=enc,
             db_path=Path(os.getenv("DB_PATH") or "./data/app.db"),
             static_dir=Path(os.getenv("STATIC_DIR") or "./static"),
-            owner_telegram_id=owner,
+            allowed_telegram_ids=ids,
+            notify_poll_interval_s=max(60.0, _float(os.getenv("NOTIFY_POLL_INTERVAL_S"), 180.0)),
             allowed_moodle_hosts=_host_list(os.getenv("ALLOWED_MOODLE_HOSTS")),
             telegram_proxy=proxy,
             worker_interval_s=_float(os.getenv("WORKER_INTERVAL_S"), 5.0),

@@ -59,6 +59,11 @@ class RetryIn(BaseModel):
     send_at: int | None = None
 
 
+class SettingsIn(BaseModel):
+    notify_new: bool | None = None
+    notify_failures: bool | None = None
+
+
 class TzIn(BaseModel):
     timezone: str = Field(max_length=64)
 
@@ -98,6 +103,8 @@ def _public_conn(conn: dict[str, Any]) -> dict[str, Any]:
         "username": conn["username"],
         "status": conn["status"],
         "timezone": conn["timezone"],
+        "notify_new": bool(conn.get("notify_new")),
+        "notify_failures": bool(conn.get("notify_failures", 1)),
     }
 
 
@@ -242,6 +249,15 @@ async def moodle_connect(body: ConnectIn, user: TgUser = Depends(current_user)) 
 async def moodle_disconnect(user: TgUser = Depends(current_user)) -> dict[str, bool]:
     await db.delete_connection(user.id)
     return {"ok": True}
+
+
+@router.post("/profile/settings")
+async def set_profile_settings(body: SettingsIn, user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    conn = await _need_conn(user)
+    await db.set_settings(conn["id"], body.notify_new, body.notify_failures)
+    fresh = await db.get_connection_by_id(conn["id"])
+    assert fresh is not None
+    return {"connection": _public_conn(fresh)}
 
 
 @router.post("/profile/timezone")

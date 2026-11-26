@@ -66,7 +66,7 @@ async def current_user(
         user = validate_init_data(x_telegram_init_data, settings.bot_token)
     except ValueError as exc:
         raise HTTPException(status_code=401, detail=f"Telegram: {exc}") from exc
-    if settings.owner_telegram_id is None or user.id != settings.owner_telegram_id:
-        # подпись валидна, но это не владелец экземпляра
+    if user.id not in settings.allowed_telegram_ids:
+        # подпись валидна, но этого ID нет в белом списке экземпляра
         raise HTTPException(status_code=403, detail="Этот экземпляр приватный")
     return user

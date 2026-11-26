@@ -23,6 +23,7 @@ class Conversation:
     name: str
     last_message: str = ""
     last_time: int = 0
+    last_message_id: int = 0
     unread: int = 0
     member_ids: list[int] = field(default_factory=list)
     is_group: bool = False

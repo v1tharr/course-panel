@@ -9,6 +9,10 @@ export function Profile({ conn, onChange, onReconnect }: { conn: Connection; onC
   const [confirm, setConfirm] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  const toggle = async (body: { notify_new?: boolean; notify_failures?: boolean }) => {
+    try { await api.setSettings(body); onChange(); } catch (e) { setErr(e instanceof ApiError ? e.message : "Не удалось сохранить"); }
+  };
+
   const disconnect = async () => {
     try { await api.disconnect(); onChange(); } catch (e) { setErr(e instanceof ApiError ? e.message : "Ошибка"); }
   };
@@ -35,6 +39,22 @@ export function Profile({ conn, onChange, onReconnect }: { conn: Connection; onC
         </select>
       </Glass>
 
+      <Glass className="card stack gap-12">
+        <div className="strong">Уведомления в боте</div>
+        <Toggle
+          label="Новые сообщения"
+          hint="Одна фраза «новое сообщение», без имени и текста. Проверка раз в несколько минут."
+          on={conn.notify_new}
+          onChange={(v) => toggle({ notify_new: v })}
+        />
+        <Toggle
+          label="Сбои отложенной отправки"
+          hint="Если запланированное сообщение не ушло."
+          on={conn.notify_failures}
+          onChange={(v) => toggle({ notify_failures: v })}
+        />
+      </Glass>
+
       {err && <div className="inline-error">{err}</div>}
 
       <button className="btn btn-ghost" onClick={onReconnect}>Переподключить аккаунт</button>
@@ -59,6 +79,20 @@ function Row({ label, value, accent }: { label: string; value: string; accent?: 
     <div className="row between gap-12">
       <span className="muted small">{label}</span>
       <span className={`small ellipsis ${accent ? "accent-warn" : ""}`}>{value}</span>
+    </div>
+  );
+}
+
+function Toggle({ label, hint, on, onChange }: { label: string; hint: string; on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="row between gap-12">
+      <div className="grow">
+        <div className="small strong">{label}</div>
+        <div className="muted tiny">{hint}</div>
+      </div>
+      <button className={`switch ${on ? "on" : ""}`} role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}>
+        <i />
+      </button>
     </div>
   );
 }

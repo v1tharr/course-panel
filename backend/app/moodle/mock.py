@@ -79,6 +79,7 @@ class MockMoodleClient(MoodleClient):
             last = messages[-1]
             self.conv[conv_index].last_message = last.text
             self.conv[conv_index].last_time = last.time
+            self.conv[conv_index].last_message_id = last.id
 
     def _persist(self) -> None:
         MockMoodleClient._store[self.key] = self
@@ -140,6 +141,7 @@ class MockMoodleClient(MoodleClient):
         if conv:
             conv.last_message = text
             conv.last_time = message.time
+            conv.last_message_id = new_id
         self._persist()
 
         # Имитация ответа собеседника через минуту-две реального времени не нужна:

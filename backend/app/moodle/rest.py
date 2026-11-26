@@ -203,7 +203,8 @@ class MoodleRestClient(MoodleClient):
         out: list[Conversation] = []
         for item in raw:
             messages = item.get("messages") or []
-            last = messages[-1] if messages else {}
+            # порядок messages не гарантируем: берём самое свежее сами
+            last = max(messages, key=lambda m: (int(m.get("timecreated") or 0), int(m.get("id") or 0))) if messages else {}
             members = item.get("members") or []
             others = [
                 str(m.get("fullname") or "").strip()
@@ -219,6 +220,7 @@ class MoodleRestClient(MoodleClient):
                     name=name,
                     last_message=plain_text(last.get("text")) or "",
                     last_time=int(last.get("timecreated") or 0),
+                    last_message_id=int(last.get("id") or 0),
                     unread=int(item.get("unreadcount") or 0),
                     member_ids=[int(m.get("id") or 0) for m in members if m.get("id")],
                     is_group=is_group,

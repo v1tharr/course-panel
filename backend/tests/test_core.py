@@ -175,7 +175,7 @@ def test_only_owner_passes_backend_check(monkeypatch):
     import app.auth as auth
     from app.main import app
 
-    cfg = dataclasses.replace(auth.settings, bot_token="123:abc", owner_telegram_id=42)
+    cfg = dataclasses.replace(auth.settings, bot_token="123:abc", allowed_telegram_ids=frozenset({42}))
     monkeypatch.setattr(auth, "settings", cfg)
     with TestClient(app) as c:
         h = lambda uid: {"X-Telegram-Init-Data": make_init_data("123:abc", user_id=uid)}
@@ -195,7 +195,7 @@ def test_dev_mode_header_bypass_closed_when_bot_token_set(monkeypatch):
     import app.auth as auth
     from app.main import app
 
-    cfg = dataclasses.replace(auth.settings, bot_token="123:abc", owner_telegram_id=42)
+    cfg = dataclasses.replace(auth.settings, bot_token="123:abc", allowed_telegram_ids=frozenset({42}))
     monkeypatch.setattr(auth, "settings", cfg)
     with TestClient(app) as c:
         r = c.get("/api/session", headers={"X-Telegram-Init-Data": "hash=deadbeef&auth_date=1"})

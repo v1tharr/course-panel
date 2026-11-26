@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import bot, db, worker
+from app import bot, db, notifier, worker
 from app.api import router
 from app.config import settings
 
@@ -36,6 +36,8 @@ async def lifespan(_: FastAPI):
     tasks: list[asyncio.Task] = [asyncio.create_task(worker.run_forever(stop), name="worker")]
     if settings.bot_enabled:
         worker.set_notifier(bot.notify_failure)
+        notifier.set_sender(bot.send_neutral)
+        tasks.append(asyncio.create_task(notifier.run_forever(stop), name="notifier"))
         tasks.append(asyncio.create_task(bot.run(stop), name="bot"))
     else:
         log.warning("Бот отключён (нет BOT_TOKEN)")

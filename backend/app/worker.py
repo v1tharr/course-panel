@@ -58,7 +58,8 @@ async def _notify_failures() -> None:
         return
     for item in await db.to_notify():
         try:
-            await _notifier(item["telegram_id"], item)
+            if item.get("notify_failures", 1):
+                await _notifier(item["telegram_id"], item)
             await db.mark_notified(item["id"])
         except Exception as exc:  # noqa: BLE001
             log.warning("не удалось уведомить: %s", type(exc).__name__)

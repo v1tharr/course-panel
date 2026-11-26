@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS connections (
     site_name       TEXT    NOT NULL DEFAULT '',
     status          TEXT    NOT NULL DEFAULT 'active',  -- active | expired
     timezone        TEXT    NOT NULL DEFAULT 'UTC',
+    notify_new      INTEGER NOT NULL DEFAULT 0,
+    notify_failures INTEGER NOT NULL DEFAULT 1,
+    notify_state    TEXT,
     created_at      INTEGER NOT NULL,
     updated_at      INTEGER NOT NULL
 );
@@ -58,7 +61,26 @@ async def init(path: Path) -> None:
     await _db.execute("PRAGMA foreign_keys=ON")
     await _db.execute("PRAGMA busy_timeout=5000")
     await _db.executescript(SCHEMA)
+    await _migrate()
     await _db.commit()
+
+
+# Колонки, добавленные после первого релиза: для уже созданных баз.
+_ADDED_COLUMNS = [
+    ("connections", "notify_new", "INTEGER NOT NULL DEFAULT 0"),
+    ("connections", "notify_failures", "INTEGER NOT NULL DEFAULT 1"),
+    ("connections", "notify_state", "TEXT"),
+]
+
+
+async def _migrate() -> None:
+    assert _db is not None
+    for table, column, ddl in _ADDED_COLUMNS:
+        cur = await _db.execute(f"PRAGMA table_info({table})")
+        have = {row[1] for row in await cur.fetchall()}
+        await cur.close()
+        if column not in have:
+            await _db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
 
 
 async def close() -> None:
@@ -126,7 +148,7 @@ async def upsert_connection(
     if existing:
         await run(
             """UPDATE connections SET base_url=?, token_enc=?, moodle_user_id=?, username=?,
-               fullname=?, site_name=?, status='active', updated_at=?,
+               fullname=?, site_name=?, status='active', updated_at=?, notify_state=NULL,
                timezone=COALESCE(?, timezone) WHERE id=?""",
             (base_url, token_enc, moodle_user_id, username, fullname, site_name, ts, timezone, existing["id"]),
         )
@@ -148,6 +170,27 @@ async def set_connection_status(connection_id: int, status: str) -> None:
 
 async def set_timezone(connection_id: int, tz: str) -> None:
     await run("UPDATE connections SET timezone=?, updated_at=? WHERE id=?", (tz, now(), connection_id))
+
+
+async def set_settings(connection_id: int, notify_new: bool | None, notify_failures: bool | None) -> None:
+    sets, params = ["updated_at=?"], [now()]
+    if notify_new is not None:
+        sets.append("notify_new=?")
+        params.append(1 if notify_new else 0)
+        sets.append("notify_state=NULL")  # при включении начинаем с чистой «точки отсчёта»
+    if notify_failures is not None:
+        sets.append("notify_failures=?")
+        params.append(1 if notify_failures else 0)
+    params.append(connection_id)
+    await run(f"UPDATE connections SET {', '.join(sets)} WHERE id=?", params)
+
+
+async def list_notify_connections() -> list[dict[str, Any]]:
+    return await many("SELECT * FROM connections WHERE status='active' AND notify_new=1")
+
+
+async def set_notify_state(connection_id: int, state: str | None) -> None:
+    await run("UPDATE connections SET notify_state=? WHERE id=?", (state, connection_id))
 
 
 async def delete_connection(telegram_id: int) -> None:
@@ -291,7 +334,7 @@ async def mark_resolved(sched_id: int) -> bool:
 
 async def to_notify() -> list[dict[str, Any]]:
     return await many(
-        """SELECT s.*, c.telegram_id AS telegram_id FROM scheduled_messages s
+        """SELECT s.*, c.telegram_id AS telegram_id, c.notify_failures AS notify_failures FROM scheduled_messages s
            JOIN connections c ON c.id = s.connection_id
            WHERE s.status IN ('failed_auth','failed','unknown_result') AND s.notified=0"""
     )
