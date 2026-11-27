@@ -57,14 +57,22 @@ export function Profile({ conn, onChange, onReconnect }: { conn: Connection; onC
 
       {err && <div className="inline-error">{err}</div>}
 
-      <button className="btn btn-ghost" onClick={onReconnect}>Переподключить аккаунт</button>
+      <div className="stack gap-6">
+        <button className="btn btn-ghost" onClick={onReconnect}>Войти заново</button>
+        <div className="muted tiny">Нужно, если сессия Moodle истекла или сменился пароль. Токен обновится, переписка и запланированные сообщения останутся.</div>
+      </div>
       {!confirm
-        ? <button className="btn btn-danger-ghost" onClick={() => setConfirm(true)}>Отключить аккаунт</button>
+        ? (
+          <div className="stack gap-6">
+            <button className="btn btn-danger-ghost" onClick={() => setConfirm(true)}>Отвязать от Moodle</button>
+            <div className="muted tiny">Удаляет сохранённый токен и очередь запланированных сообщений из приложения. Переписка в самом Moodle останется.</div>
+          </div>
+        )
         : (
           <Glass className="card stack gap-10">
-            <div className="small">Токен Moodle и очередь сообщений будут удалены. Переписка в Moodle не пострадает.</div>
+            <div className="small">Токен Moodle и очередь запланированных сообщений будут удалены из приложения. Переписка в Moodle не пострадает.</div>
             <div className="row gap-8">
-              <button className="btn btn-danger" onClick={disconnect}>Отключить</button>
+              <button className="btn btn-danger" onClick={disconnect}>Да, отвязать</button>
               <button className="btn btn-ghost" onClick={() => setConfirm(false)}>Оставить</button>
             </div>
           </Glass>

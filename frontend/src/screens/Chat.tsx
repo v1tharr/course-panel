@@ -129,14 +129,13 @@ export function Chat({ conv, tz, onBack, onAuthLost }: Props) {
         {!conv.is_group && (
           <button className="chat-avatar" onClick={openPeer} aria-label="Профиль собеседника">
             <span className="avatar">{conv.name.trim().charAt(0).toUpperCase() || "?"}</span>
-            {peer && peer.show_online_status && (
-              <span className={`status-dot ${peer.is_online ? "on" : "off"}`} />
-            )}
           </button>
         )}
         <div className="grow">
           <div className="strong ellipsis">{conv.name}</div>
-          <div className="muted tiny">{conv.is_group ? "Групповой диалог" : "Личный диалог"} · {tzLabel(tz)}</div>
+          <div className={`muted tiny${peer?.show_online_status && peer.is_online ? " online-text" : ""}`}>
+            {conv.is_group ? "Групповой диалог" : peer ? peerStatus : "Личный диалог"}
+          </div>
         </div>
       </header>
 
