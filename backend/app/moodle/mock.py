@@ -9,7 +9,7 @@ import time
 
 from app.moodle.base import MoodleClient
 from app.moodle.errors import AuthExpired
-from app.moodle.models import Conversation, Message, SiteInfo
+from app.moodle.models import Conversation, Member, Message, SiteInfo
 
 _SEED = [
     ("Анна Петрова", "Преподаватель", [
@@ -147,3 +147,23 @@ class MockMoodleClient(MoodleClient):
         # Имитация ответа собеседника через минуту-две реального времени не нужна:
         # для проверки планировщика достаточно сохранённого сообщения.
         return new_id
+
+    async def mark_conversation_read(self, conversation_id: int) -> None:  # noqa: D102
+        conv = self.conv.get(conversation_id)
+        if conv:
+            conv.unread = 0
+            self._persist()
+
+    async def member_info(self, conversation_id: int) -> Member | None:  # noqa: D102
+        await asyncio.sleep(0.05)
+        conv = self.conv.get(conversation_id)
+        if conv is None:
+            return None
+        member_id = conv.member_ids[0] if conv.member_ids else 0
+        return Member(
+            id=member_id,
+            fullname=conv.name,
+            is_online=conversation_id % 2 == 1,
+            show_online_status=True,
+            last_access=int(time.time()) - 5400,
+        )

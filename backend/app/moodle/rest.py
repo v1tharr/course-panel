@@ -18,7 +18,7 @@ from app.moodle.errors import (
     ServerUnreachable,
     UnknownResult,
 )
-from app.moodle.models import Conversation, Message, SiteInfo
+from app.moodle.models import Conversation, Member, Message, SiteInfo
 
 log = logging.getLogger("app.moodle.rest")
 
@@ -294,6 +294,56 @@ class MoodleRestClient(MoodleClient):
             if isinstance(data, list) and data:
                 return int(data[0].get("msgid") or 0)
             return 0
+
+    async def mark_conversation_read(self, conversation_id: int) -> None:
+        """Отмечает весь диалог прочитанным, чтобы счётчик и уведомления не висели."""
+        if not self.user_id:
+            await self.site_info()
+        try:
+            await self._call(
+                "core_message_mark_all_conversation_messages_as_read",
+                userid=self.user_id,
+                conversationid=conversation_id,
+            )
+        except PermissionDenied as exc:
+            # старые сборки Moodle: функции нет или роль не позволяет — не ломаем диалог
+            log.info("отметка о прочтении недоступна: %s", exc.code)
+
+    async def member_info(self, conversation_id: int) -> Member | None:
+        """Данные второго участника личного диалога.
+
+        Онлайн и настройку «показывать статус» Moodle отдаёт всегда.
+        Время последнего входа — отдельный вызов, у студенческой роли может
+        быть запрещён; тогда поле остаётся нулём, карточка показывает только статус.
+        """
+        if not self.user_id:
+            await self.site_info()
+        data = await self._call(
+            "core_message_get_conversation_members", userid=self.user_id, conversationid=conversation_id
+        )
+        for item in data.get("members") or []:
+            mid = int(item.get("id") or 0)
+            if not mid or mid == self.user_id:
+                continue
+            member = Member(
+                id=mid,
+                fullname=str(item.get("fullname") or ""),
+                is_online=bool(item.get("isonline")),
+                show_online_status=bool(item.get("showonlinestatus")),
+            )
+            member.last_access = await self._last_access(mid)
+            return member
+        return None
+
+    async def _last_access(self, user_id: int) -> int:
+        try:
+            data = await self._call("core_user_get_users_by_field", field="id", values=[user_id])
+        except MoodleError as exc:
+            log.info("последний вход недоступен: %s", exc.code)
+            return 0
+        if isinstance(data, list) and data and isinstance(data[0], dict):
+            return int(data[0].get("lastaccess") or 0)
+        return 0
 
     async def _other_member(self, conversation_id: int) -> int:
         if not self.user_id:

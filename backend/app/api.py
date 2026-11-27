@@ -291,11 +291,32 @@ async def conversations(offset: int = 0, limit: int = 30, user: TgUser = Depends
     return {"items": out, "has_more": has_more, "unread_total": sum(c.unread for c in items)}
 
 
+@router.get("/conversations/{conversation_id}/member")
+async def conversation_member(conversation_id: int, user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    """Карточка собеседника: онлайн и, если разрешено, последний вход."""
+    conn, client = await _with_client(user)
+    try:
+        member = await client.member_info(conversation_id)
+    except MoodleError as exc:
+        raise await _guard(conn, exc) from exc
+    finally:
+        await client.aclose()
+    return {"member": member.to_dict() if member else None}
+
+
 @router.get("/conversations/{conversation_id}/messages")
 async def messages(conversation_id: int, offset: int = 0, limit: int = 30, user: TgUser = Depends(current_user)) -> dict[str, Any]:
     conn, client = await _with_client(user)
     try:
         items, has_more = await client.get_messages(conversation_id, limit=min(max(1, limit), 50), offset=max(0, offset))
+        if offset == 0 and any(m.unread for m in []):
+            pass
+        if offset == 0:
+            # открыли диалог — сообщаем Moodle, иначе счётчик и уведомление висят
+            try:
+                await client.mark_conversation_read(conversation_id)
+            except MoodleError as exc:
+                log.info("не удалось отметить диалог прочитанным: %s", exc.code)
     except MoodleError as exc:
         raise await _guard(conn, exc) from exc
     finally:

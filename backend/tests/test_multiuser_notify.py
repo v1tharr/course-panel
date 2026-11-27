@@ -106,9 +106,9 @@ async def test_notifier_neutral_message_and_baseline(database, monkeypatch):
 
     await tick()
     assert len(sent) == 1 and sent[0][0] == 555
-    assert "новое сообщение" in sent[0][1]
-    # ни текста, ни имени отправителя
-    assert "СЕКРЕТНЫЙ" not in sent[0][1] and "Анна" not in sent[0][1]
+    assert "Новое сообщение" in sent[0][1] and "Анна Петрова" in sent[0][1]
+    # имя отправителя ждём, текста сообщения — нет
+    assert "СЕКРЕТНЫЙ" not in sent[0][1]
 
     await tick()  # повторный опрос без изменений — тишина
     assert len(sent) == 1

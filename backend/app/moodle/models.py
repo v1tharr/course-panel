@@ -33,6 +33,20 @@ class Conversation:
 
 
 @dataclass
+class Member:
+    """Собеседник в личном диалоге: онлайн и последний вход, если Moodle отдаёт."""
+
+    id: int
+    fullname: str = ""
+    is_online: bool = False
+    show_online_status: bool = False
+    last_access: int = 0
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
 class Message:
     id: int
     conversation_id: int

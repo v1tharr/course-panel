@@ -26,19 +26,20 @@ def set_sender(fn) -> None:
     _send = fn
 
 
+def fresh_ids(prev: dict[str, int] | None, current: dict[str, int], mine_last: set[str]) -> list[str]:
+    """Диалоги, где с прошлого опроса появилось новое входящее."""
+    if prev is None:
+        return []
+    return [cid for cid, last_id in current.items() if last_id > prev.get(cid, 0) and cid not in mine_last]
+
+
 def decide(prev: dict[str, int] | None, current: dict[str, int], mine_last: set[str]) -> tuple[int, dict[str, int]]:
     """Сколько диалогов получили новое входящее сообщение с прошлого опроса.
 
     prev=None — первый опрос: только запоминаем точку отсчёта, ничего не шлём.
     mine_last — диалоги, где последнее сообщение отправили мы сами.
     """
-    if prev is None:
-        return 0, current
-    fresh = 0
-    for cid, last_id in current.items():
-        if last_id > prev.get(cid, 0) and cid not in mine_last:
-            fresh += 1
-    return fresh, current
+    return len(fresh_ids(prev, current, mine_last)), current
 
 
 async def _check(conn: dict) -> None:
@@ -50,10 +51,18 @@ async def _check(conn: dict) -> None:
         # без непрочитанных = уже прочитано или последнее написали мы: уведомлять не о чем
         mine_last = {str(c.id) for c in items if c.unread == 0}
         prev = json.loads(conn["notify_state"]) if conn.get("notify_state") else None
-        fresh, state = decide(prev, current, mine_last)
+        ids = fresh_ids(prev, current, mine_last)
+        state = current
         await db.set_notify_state(conn["id"], json.dumps(state))
-        if fresh and _send is not None:
-            text = "💬 Course Panel: новое сообщение." if fresh == 1 else f"💬 Course Panel: новых диалогов с сообщениями: {fresh}."
+        if ids and _send is not None:
+            # имя берём из свежего списка диалогов и только для текста в Telegram
+            names = {str(c.id): c.name for c in items}
+            if len(ids) == 1:
+                who = names.get(ids[0]) or "собеседник"
+                text = f"💬 Новое сообщение от {who}."
+            else:
+                who = ", ".join(names.get(i, "собеседник") for i in ids[:3])
+                text = f"💬 Новые сообщения: {who}."
             await _send(conn["telegram_id"], text)
     except AuthExpired:
         await db.set_connection_status(conn["id"], "expired")

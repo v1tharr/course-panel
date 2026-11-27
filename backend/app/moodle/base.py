@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Protocol, runtime_checkable
 
-from app.moodle.models import Conversation, Message, SiteInfo
+from app.moodle.models import Conversation, Member, Message, SiteInfo
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _BR_RE = re.compile(r"<\s*br\s*/?\s*>", re.IGNORECASE)
@@ -44,5 +44,13 @@ class MoodleClient(Protocol):
         ...
 
     async def send_message(self, conversation_id: int, text: str) -> int: ...
+
+    async def mark_conversation_read(self, conversation_id: int) -> None:
+        """Сообщить Moodle, что диалог прочитан. Не критично для работы."""
+        ...
+
+    async def member_info(self, conversation_id: int) -> Member | None:
+        """Собеседник: онлайн, показывать ли статус, время последнего входа."""
+        ...
 
     async def aclose(self) -> None: ...

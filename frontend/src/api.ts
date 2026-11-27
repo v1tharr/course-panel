@@ -18,6 +18,10 @@ export type Scheduled = {
   status: "pending" | "sending" | "sent" | "failed_auth" | "failed" | "unknown_result" | "cancelled";
   error_code: string | null; error_message: string | null;
 };
+export type MemberInfo = {
+  id: number; fullname: string; is_online: boolean;
+  show_online_status: boolean; last_access: number;
+};
 
 export class ApiError extends Error {
   code: string;
@@ -67,6 +71,7 @@ export const api = {
     call<{ items: Conversation[]; has_more: boolean; unread_total: number }>(`/conversations?offset=${offset}&limit=${limit}`),
   messages: (id: number, offset = 0, limit = 30) =>
     call<{ items: Message[]; has_more: boolean; scheduled: Scheduled[] }>(`/conversations/${id}/messages?offset=${offset}&limit=${limit}`),
+  member: (id: number) => call<{ member: MemberInfo | null }>(`/conversations/${id}/member`),
   send: (id: number, text: string) =>
     call<{ ok: boolean; message_id: number }>(`/conversations/${id}/send`, { method: "POST", body: JSON.stringify({ text }) }),
   scheduled: () => call<{ items: Scheduled[] }>("/scheduled"),
@@ -90,6 +95,15 @@ export function fmtTime(epoch: number, tz: string, withDate = false): string {
     return sameDay ? time : new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", timeZone: tz }).format(d);
   }
   return new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: tz }).format(d);
+}
+
+/** «Последний вход: 27 ноября, 12:08» в часовом поясе пользователя. */
+export function fmtLastAccess(epoch: number, tz: string): string {
+  if (!epoch) return "";
+  const when = new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: tz,
+  }).format(new Date(epoch * 1000));
+  return `Последний вход: ${when}`;
 }
 
 export function localTimezone(): string {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, fmtTime, localInputToUtc, tzLabel, utcToLocalInput } from "../api";
-import type { Conversation, Message, Scheduled } from "../api";
+import { api, ApiError, fmtLastAccess, fmtTime, localInputToUtc, tzLabel, utcToLocalInput } from "../api";
+import type { Conversation, MemberInfo, Message, Scheduled } from "../api";
 import { Empty, Glass, Sheet, Spinner } from "../components";
 import { haptic } from "../tg";
 
@@ -26,6 +26,8 @@ export function Chat({ conv, tz, onBack, onAuthLost }: Props) {
   const [sheet, setSheet] = useState(false);
   const [when, setWhen] = useState("");
   const [sheetErr, setSheetErr] = useState<string | null>(null);
+  const [peer, setPeer] = useState<MemberInfo | null>(null);
+  const [peerOpen, setPeerOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
   const load = async () => {
@@ -40,6 +42,28 @@ export function Chat({ conv, tz, onBack, onAuthLost }: Props) {
     }
   };
   useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [conv.id]);
+
+  const loadPeer = async () => {
+    if (conv.is_group) return;
+    try {
+      const r = await api.member(conv.id);
+      setPeer(r.member);
+    } catch {
+      setPeer(null);
+    }
+  };
+  useEffect(() => { void loadPeer(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [conv.id]);
+
+  const openPeer = () => {
+    setPeerOpen(true);
+    void loadPeer();
+  };
+
+  const peerStatus = !peer
+    ? "Нет данных"
+    : !peer.show_online_status
+      ? "Статус скрыт"
+      : peer.is_online ? "В сети" : "Не в сети";
 
   const older = async () => {
     if (!msgs) return;
@@ -101,6 +125,14 @@ export function Chat({ conv, tz, onBack, onAuthLost }: Props) {
     <div className="chat-shell">
       <header className="chat-head glass">
         <button className="icon-btn" onClick={onBack} aria-label="Назад">‹</button>
+        {!conv.is_group && (
+          <button className="chat-avatar" onClick={openPeer} aria-label="Профиль собеседника">
+            <span className="avatar">{conv.name.trim().charAt(0).toUpperCase() || "?"}</span>
+            {peer && peer.show_online_status && (
+              <span className={`status-dot ${peer.is_online ? "on" : "off"}`} />
+            )}
+          </button>
+        )}
         <div className="grow">
           <div className="strong ellipsis">{conv.name}</div>
           <div className="muted tiny">{conv.is_group ? "Групповой диалог" : "Личный диалог"} · {tzLabel(tz)}</div>
@@ -181,6 +213,22 @@ export function Chat({ conv, tz, onBack, onAuthLost }: Props) {
           <button className="btn btn-primary" disabled={sending} onClick={submitSchedule}>
             {sending ? "Сохраняю…" : "Запланировать"}
           </button>
+        </div>
+      </Sheet>
+
+      <Sheet open={peerOpen} onClose={() => setPeerOpen(false)} title="Собеседник">
+        <div className="stack gap-12">
+          <div className="row gap-12">
+            <span className="avatar big">{(peer?.fullname || conv.name).trim().charAt(0).toUpperCase() || "?"}</span>
+            <div className="col">
+              <div className="strong">{peer?.fullname || conv.name}</div>
+              <div className="muted small">{peerStatus}</div>
+            </div>
+          </div>
+          {peer && peer.last_access > 0 && (
+            <div className="muted small">{fmtLastAccess(peer.last_access, tz)}</div>
+          )}
+          {!peer && <div className="muted small">Данные профиля недоступны.</div>}
         </div>
       </Sheet>
     </div>
