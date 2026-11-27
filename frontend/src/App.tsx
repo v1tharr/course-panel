@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import type { ReactNode } from "react";
+import { Home as HomeIcon, MessageCircle, User } from "lucide-react";
 import { api, ApiError } from "./api";
 import type { Connection, Conversation } from "./api";
 import { ErrorBox, Spinner } from "./components";
@@ -101,15 +103,15 @@ export function App() {
         )}
       </main>
       <nav className="tabbar glass-strong" aria-label="Навигация">
-        <TabBtn id="home" cur={tab} set={setTab} icon="🏠" label="Главная" />
-        <TabBtn id="messages" cur={tab} set={setTab} icon="💬" label="Сообщения" badge={unread ?? 0} />
-        <TabBtn id="profile" cur={tab} set={setTab} icon="👤" label="Профиль" />
+        <TabBtn id="home" cur={tab} set={setTab} icon={<HomeIcon size={20} strokeWidth={1.6} />} label="Главная" />
+        <TabBtn id="messages" cur={tab} set={setTab} icon={<MessageCircle size={20} strokeWidth={1.6} />} label="Сообщения" badge={unread ?? 0} />
+        <TabBtn id="profile" cur={tab} set={setTab} icon={<User size={20} strokeWidth={1.6} />} label="Профиль" />
       </nav>
     </>
   );
 }
 
-function TabBtn({ id, cur, set, icon, label, badge = 0 }: { id: Tab; cur: Tab; set: (t: Tab) => void; icon: string; label: string; badge?: number }) {
+function TabBtn({ id, cur, set, icon, label, badge = 0 }: { id: Tab; cur: Tab; set: (t: Tab) => void; icon: ReactNode; label: string; badge?: number }) {
   return (
     <button className={`tab ${cur === id ? "active" : ""}`} onClick={() => set(id)} aria-current={cur === id}>
       <span className="tab-icon">{icon}{badge > 0 && <i className="tab-badge">{badge > 99 ? "99+" : badge}</i>}</span>

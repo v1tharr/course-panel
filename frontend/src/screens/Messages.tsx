@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, fmtTime } from "../api";
 import type { Conversation } from "../api";
 import { Empty, ErrorBox, Spinner } from "../components";
+import { Clock, MessageCircle } from "lucide-react";
 
 type Props = {
   tz: string;
@@ -43,7 +44,7 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
       <h2 className="page-title">Сообщения</h2>
       {err && <ErrorBox message={err} onRetry={load} />}
       {!err && items === null && <Spinner label="Загружаю диалоги…" />}
-      {!err && items?.length === 0 && <Empty icon="💬" title="Пока нет диалогов" text="Личные сообщения из Moodle появятся здесь. Новые диалоги пока создаются на сайте." />}
+      {!err && items?.length === 0 && <Empty icon={<MessageCircle size={34} strokeWidth={1.4} />} title="Пока нет диалогов" text="Личные сообщения из Moodle появятся здесь. Новые диалоги пока создаются на сайте." />}
       {items && items.length > 0 && (
         <div className="list">
           {items.map((c) => (
@@ -55,7 +56,7 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
                   <span className="muted tiny">{fmtTime(c.last_time, tz)}</span>
                 </div>
                 <div className="row between gap-8">
-                  <span className="muted small ellipsis">{c.has_scheduled ? "🕒 " : ""}{c.last_message || "Нет сообщений"}</span>
+                  <span className="muted small ellipsis">{c.has_scheduled && <Clock size={12} strokeWidth={1.8} className="inline-icon" />}{c.last_message || "Нет сообщений"}</span>
                   {c.unread > 0 && <span className="badge">{c.unread}</span>}
                 </div>
               </div>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, fmtLastAccess, fmtTime, localInputToUtc, tzLabel, utcToLocalInput } from "../api";
 import type { Conversation, MemberInfo, Message, Scheduled } from "../api";
 import { Empty, Glass, Sheet, Spinner } from "../components";
+import { ChevronLeft, Clock, PenLine, Send } from "lucide-react";
 import { haptic } from "../tg";
 
 type Props = { conv: Conversation; tz: string; onBack: () => void; onAuthLost: () => void };
@@ -124,7 +125,7 @@ export function Chat({ conv, tz, onBack, onAuthLost }: Props) {
   return (
     <div className="chat-shell">
       <header className="chat-head glass">
-        <button className="icon-btn" onClick={onBack} aria-label="Назад">‹</button>
+        <button className="icon-btn" onClick={onBack} aria-label="Назад"><ChevronLeft size={22} strokeWidth={1.8} /></button>
         {!conv.is_group && (
           <button className="chat-avatar" onClick={openPeer} aria-label="Профиль собеседника">
             <span className="avatar">{conv.name.trim().charAt(0).toUpperCase() || "?"}</span>
@@ -142,7 +143,7 @@ export function Chat({ conv, tz, onBack, onAuthLost }: Props) {
       <div className="chat-body">
         {err && <div className="inline-error">{err}</div>}
         {msgs === null && <Spinner label="Загружаю историю…" />}
-        {msgs?.length === 0 && <Empty icon="✍️" title="Сообщений нет" text="Напишите первое сообщение." />}
+        {msgs?.length === 0 && <Empty icon={<PenLine size={34} strokeWidth={1.4} />} title="Сообщений нет" text="Напишите первое сообщение." />}
         {more && <button className="btn btn-ghost small-btn center-self" onClick={older}>Загрузить историю</button>}
         {msgs?.map((m) => (
           <div key={m.id} className={`bubble ${m.mine ? "mine" : "theirs"}`}>
@@ -158,7 +159,7 @@ export function Chat({ conv, tz, onBack, onAuthLost }: Props) {
           {pending.map((s) => (
             <Glass key={s.id} className={`sched-item s-${s.status}`}>
               <div className="row between gap-8">
-                <span className="tiny muted">🕒 {fmtTime(s.send_at, tz, true)}</span>
+                <span className="tiny muted"><Clock size={12} strokeWidth={1.8} className="inline-icon" />{fmtTime(s.send_at, tz, true)}</span>
                 <span className="tiny status-chip">{STATUS_LABEL[s.status]}</span>
               </div>
               <div className="small clamp-2">{s.text}</div>
@@ -194,8 +195,8 @@ export function Chat({ conv, tz, onBack, onAuthLost }: Props) {
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }}
         />
-        <button className="icon-btn clock" onClick={openSheet} aria-label="Запланировать" title="Запланировать отправку">🕒</button>
-        <button className="send-btn" disabled={!text.trim() || sending} onClick={send} aria-label="Отправить">↑</button>
+        <button className="icon-btn clock" onClick={openSheet} aria-label="Запланировать" title="Запланировать отправку"><Clock size={18} strokeWidth={1.8} /></button>
+        <button className="send-btn" disabled={!text.trim() || sending} onClick={send} aria-label="Отправить"><Send size={18} strokeWidth={1.8} /></button>
       </div>
 
       <Sheet open={sheet} onClose={() => setSheet(false)} title="Отложенная отправка">

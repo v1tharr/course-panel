@@ -52,6 +52,17 @@ def _flatten(prefix: str, value: Any, out: list[tuple[str, str]]) -> None:
         out.append((prefix, str(value)))
 
 
+def _as_bool(value: Any) -> bool:
+    """Moodle отдаёт булевы поля по-разному: bool, 0/1, "1"/"true"."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "on"}
+    return False
+
+
 def _map_error(code: str, message: str) -> MoodleError:
     code_l = (code or "").lower()
     if code_l in _AUTH_CODES or "invalidtoken" in code_l or "accessexception" in code_l:
@@ -312,37 +323,76 @@ class MoodleRestClient(MoodleClient):
     async def member_info(self, conversation_id: int) -> Member | None:
         """Данные второго участника личного диалога.
 
-        Онлайн и настройку «показывать статус» Moodle отдаёт всегда.
-        Время последнего входа — отдельный вызов, у студенческой роли может
-        быть запрещён; тогда поле остаётся нулём, карточка показывает только статус.
+        Онлайн и настройку «показывать статус» Moodle отдаёт в списке участников.
+        Время последнего входа — отдельный вызов; у студенческой роли он может
+        быть запрещён, тогда поле остаётся нулём, а карточка показывает статус.
         """
         if not self.user_id:
             await self.site_info()
         data = await self._call(
             "core_message_get_conversation_members", userid=self.user_id, conversationid=conversation_id
         )
-        for item in data.get("members") or []:
+        members = data.get("members") if isinstance(data, dict) else data
+        for item in members or []:
+            if not isinstance(item, dict):
+                continue
             mid = int(item.get("id") or 0)
             if not mid or mid == self.user_id:
                 continue
             member = Member(
                 id=mid,
-                fullname=str(item.get("fullname") or ""),
-                is_online=bool(item.get("isonline")),
-                show_online_status=bool(item.get("showonlinestatus")),
+                fullname=str(item.get("fullname") or "").strip(),
+                is_online=_as_bool(item.get("isonline")),
+                show_online_status=_as_bool(item.get("showonlinestatus")),
             )
-            member.last_access = await self._last_access(mid)
+            member.last_access = await self._last_access(mid, item)
             return member
         return None
 
-    async def _last_access(self, user_id: int) -> int:
+    async def _last_access(self, user_id: int, member_raw: dict[str, Any] | None = None) -> int:
+        """Время последнего входа. Перебираем источники, пока какой-нибудь не ответит.
+
+        Порядок: поле из списка участников диалога, `core_user_get_users_by_field`
+        (нужен capability `moodle/user:viewalldetails`, у студенческой роли обычно
+        закрыт), затем `core_message_get_member_info`, который в части сборок
+        отдаёт `lastonline`. Если все источники закрыты — возвращаем 0, и карточка
+        честно пишет, что время входа скрыто настройками Moodle.
+        """
+        if member_raw:
+            direct = int(member_raw.get("lastaccess") or 0)
+            if direct:
+                return direct
+
         try:
             data = await self._call("core_user_get_users_by_field", field="id", values=[user_id])
         except MoodleError as exc:
-            log.info("последний вход недоступен: %s", exc.code)
-            return 0
-        if isinstance(data, list) and data and isinstance(data[0], dict):
-            return int(data[0].get("lastaccess") or 0)
+            log.info("последний вход через users_by_field недоступен: %s", exc.code)
+        else:
+            users = data.get("users") if isinstance(data, dict) else data
+            if isinstance(users, list) and users and isinstance(users[0], dict):
+                found = int(users[0].get("lastaccess") or 0)
+                if found:
+                    return found
+
+        try:
+            data = await self._call(
+                "core_message_get_member_info", userid=user_id, useridto=self.user_id
+            )
+        except MoodleError as exc:
+            log.info("последний вход через member_info недоступен: %s", exc.code)
+        else:
+            items = data if isinstance(data, list) else [data]
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                for key in ("lastaccess", "lastonline"):
+                    raw = item.get(key)
+                    if isinstance(raw, bool):
+                        continue
+                    if isinstance(raw, int) and raw > 0:
+                        return raw
+                    if isinstance(raw, str) and raw.strip().isdigit() and int(raw) > 0:
+                        return int(raw)
         return 0
 
     async def _other_member(self, conversation_id: int) -> int:

@@ -13,7 +13,7 @@ export function Spinner({ label }: { label?: string }) {
   );
 }
 
-export function Empty({ icon, title, text }: { icon: string; title: string; text?: string }) {
+export function Empty({ icon, title, text }: { icon: ReactNode; title: string; text?: string }) {
   return (
     <div className="center-col gap-8 py-48 empty">
       <div className="empty-icon">{icon}</div>

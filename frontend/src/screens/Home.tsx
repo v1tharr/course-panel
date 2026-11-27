@@ -1,3 +1,4 @@
+import { Mail } from "lucide-react";
 import { Glass } from "../components";
 import type { Connection } from "../api";
 
@@ -16,7 +17,7 @@ export function Home({ conn, unread, onOpenMessages }: { conn: Connection; unrea
 
       <Glass className="card tap" role="button" tabIndex={0} onClick={onOpenMessages} onKeyDown={(e) => e.key === "Enter" && onOpenMessages()}>
         <div className="row gap-12">
-          <div className="tile-icon">✉️</div>
+          <div className="tile-icon"><Mail size={20} strokeWidth={1.6} /></div>
           <div className="grow">
             <div className="strong">Непрочитанные сообщения</div>
             <div className="muted small">{unread === null ? "Загружаю…" : unread === 0 ? "Всё прочитано" : "Нажмите, чтобы перейти"}</div>
