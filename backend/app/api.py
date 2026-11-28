@@ -304,6 +304,25 @@ async def conversation_member(conversation_id: int, user: TgUser = Depends(curre
     return {"member": member.to_dict() if member else None}
 
 
+@router.get("/contacts/search")
+async def contacts_search(q: str = "", limit: int = 20, user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    """Поиск новых собеседников по ФИО или логину.
+
+    Меньше двух символов не ищем: Moodle на короткий запрос отдаёт весь сайт.
+    """
+    query = (q or "").strip()
+    if len(query) < 2:
+        return {"items": []}
+    conn, client = await _with_client(user)
+    try:
+        items = await client.search_contacts(query, limit=min(max(1, limit), 30))
+    except MoodleError as exc:
+        raise await _guard(conn, exc) from exc
+    finally:
+        await client.aclose()
+    return {"items": [m.to_dict() for m in items]}
+
+
 @router.get("/conversations/{conversation_id}/messages")
 async def messages(conversation_id: int, offset: int = 0, limit: int = 30, user: TgUser = Depends(current_user)) -> dict[str, Any]:
     conn, client = await _with_client(user)

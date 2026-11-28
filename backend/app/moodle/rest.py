@@ -395,6 +395,85 @@ class MoodleRestClient(MoodleClient):
                         return int(raw)
         return 0
 
+    async def search_contacts(self, query: str, limit: int = 20) -> list[Member]:
+        """Поиск новых собеседников: три веб-сервиса по очереди.
+
+        core_message_message_search_users -> core_message_search_contacts ->
+        core_user_search_identity. Цепочка идёт дальше, если сервис недоступен,
+        запрещён или вернул пусто; первый непустой ответ выигрывает.
+        """
+        q = (query or "").strip()
+        if len(q) < 2:
+            return []
+        if not self.user_id:
+            await self.site_info()
+
+        attempts: tuple[tuple[str, dict[str, Any]], ...] = (
+            (
+                "core_message_message_search_users",
+                {"userid": self.user_id, "search": q, "limitnum": limit},
+            ),
+            ("core_message_search_contacts", {"search": q, "limitnum": limit}),
+            ("core_user_search_identity", {"query": q}),
+        )
+        for function, params in attempts:
+            try:
+                data = await self._call(function, **params)
+            except MoodleError as exc:
+                log.info("contact search: %s -> %s", function, exc.code)
+                continue
+            found = self._parse_contacts(data)
+            log.info("contact search: %s -> %d", function, len(found))
+            if found:
+                return found[:limit]
+        return []
+
+    def _parse_contacts(self, data: Any) -> list[Member]:
+        """Ответы трёх сервисов разной формы приводим к одному списку."""
+        rows: list[dict[str, Any]] = []
+        if isinstance(data, dict):
+            for key in ("users", "contacts", "list", "identity"):
+                value = data.get(key)
+                if isinstance(value, list):
+                    rows.extend(item for item in value if isinstance(item, dict))
+            if not rows and data.get("id"):
+                rows.append(data)
+        elif isinstance(data, list):
+            rows.extend(item for item in data if isinstance(item, dict))
+
+        members: list[Member] = []
+        seen: set[int] = set()
+        for row in rows:
+            mid = int(row.get("id") or 0)
+            if not mid or mid == self.user_id or mid in seen:
+                continue
+            seen.add(mid)
+            raw_name = row.get("fullname") or " ".join(
+                part for part in (row.get("firstname"), row.get("lastname")) if part
+            )
+            fullname = plain_text(str(raw_name)) or str(row.get("email") or "") or f"Пользователь {mid}"
+            members.append(Member(id=mid, fullname=fullname))
+        return members
+
+    async def send_to_user(self, user_id: int, text: str) -> int:
+        """Первое сообщение новому собеседнику: диалог создаёт сам Moodle.
+
+        `core_message_send_instant_messages` работает и когда личного диалога
+        ещё нет — Moodle заводит его на лету. Возвращаем id сообщения или 0.
+        """
+        if not self.user_id:
+            await self.site_info()
+        data = await self._call(
+            "core_message_send_instant_messages",
+            ambiguous=True,
+            messages=[{"touserid": user_id, "text": text, "textformat": 1}],
+        )
+        items = data if isinstance(data, list) else [data]
+        for item in items:
+            if isinstance(item, dict) and item.get("msgid"):
+                return int(item.get("msgid") or 0)
+        return 0
+
     async def _other_member(self, conversation_id: int) -> int:
         if not self.user_id:
             await self.site_info()

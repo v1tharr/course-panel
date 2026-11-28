@@ -1,0 +1,6 @@
+Источник: https://telegram.org/js/telegram-web-app.js
+Скачано: 2026-11-28, через локальный HTTP-прокси (v2rayN 10809), без правок
+Размер: 127770 байт
+SHA-256: baa788a6f686f4238db1b82ce8e76470930af7411b18b521ebb95a2c1480a267
+Назначение: локальная раздача официального Telegram WebApp SDK с домена самого
+Mini App, чтобы initData появлялся и в Telegram Desktop. Caddy не меняется.

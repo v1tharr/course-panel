@@ -35,6 +35,25 @@ _SEED = [
     ]),
 ]
 
+# Демо-справочник для поиска новых собеседников: имитирует ответ Moodle.
+_DIRECTORY = [
+    "Анна Петрова",
+    "Куратор группы",
+    "Дмитрий Соколов",
+    "Деканат факультета",
+    "Методист кафедры",
+    "Иван Кузнецов",
+    "Мария Лебедева",
+    "Сергей Волков",
+    "Ольга Никитина",
+    "Павел Морозов",
+    "Екатерина Смирнова",
+    "Артём Фёдоров",
+    "Юлия Соколова",
+    "Никита Егоров",
+    "Алина Киселёва",
+]
+
 
 class MockMoodleClient(MoodleClient):
     """Состояние живёт в процессе: переписка и отправка ведут себя реалистично."""
@@ -167,3 +186,26 @@ class MockMoodleClient(MoodleClient):
             show_online_status=True,
             last_access=int(time.time()) - 5400,
         )
+
+    async def search_contacts(self, query: str, limit: int = 20) -> list[Member]:  # noqa: D102
+        await asyncio.sleep(0.1)
+        needle = (query or "").strip().lower()
+        if len(needle) < 2:
+            return []
+        clock = int(time.time())
+        found: list[Member] = []
+        for index, fullname in enumerate(_DIRECTORY, start=1):
+            if needle not in fullname.lower():
+                continue
+            found.append(
+                Member(
+                    id=2000 + index,
+                    fullname=fullname,
+                    is_online=index % 3 == 0,
+                    show_online_status=True,
+                    last_access=clock - index * 1800,
+                )
+            )
+            if len(found) >= limit:
+                break
+        return found
