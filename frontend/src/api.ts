@@ -101,13 +101,21 @@ export function fmtTime(epoch: number, tz: string, withDate = false): string {
   return new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: tz }).format(d);
 }
 
-/** «Последний вход: 27 ноября, 12:08» в часовом поясе пользователя. */
+/**
+ * «Последний вход: 27 ноября, 12:08» в часовом поясе пользователя.
+ * Год добавляется, только если вход был не в текущем году: иначе строка
+ * «27 ноября» для старого визита читается как «в этом году».
+ */
 export function fmtLastAccess(epoch: number, tz: string): string {
   if (!epoch) return "";
-  const when = new Intl.DateTimeFormat("ru-RU", {
+  const d = new Date(epoch * 1000);
+  const yearFmt = new Intl.DateTimeFormat("ru-RU", { year: "numeric", timeZone: tz });
+  const sameYear = yearFmt.format(d) === yearFmt.format(new Date());
+  const opts: Intl.DateTimeFormatOptions = {
     day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: tz,
-  }).format(new Date(epoch * 1000));
-  return `Последний вход: ${when}`;
+  };
+  if (!sameYear) opts.year = "numeric";
+  return `Последний вход: ${new Intl.DateTimeFormat("ru-RU", opts).format(d)}`;
 }
 
 export function localTimezone(): string {
