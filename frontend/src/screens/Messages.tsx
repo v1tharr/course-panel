@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, fmtTime } from "../api";
+import { api, ApiError, fmtLastAccess, fmtTime } from "../api";
 import type { Conversation, MemberInfo } from "../api";
 import { Empty, ErrorBox, Sheet, Spinner } from "../components";
 import { Clock, MessageCircle, Search, X } from "lucide-react";
@@ -129,7 +129,7 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
       </div>
 
       {showPeople && (
-        <div className="stack gap-8">
+        <div className="stack gap-8 search-section">
           <div className="muted tiny strong section-label">Люди</div>
           {searchErr && <div className="inline-error">{searchErr}</div>}
           {searching && people === null && <div className="muted small search-empty">Ищу…</div>}
@@ -146,7 +146,13 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
                   <div className="avatar">{p.fullname.trim().charAt(0).toUpperCase() || "?"}</div>
                   <div className="grow col">
                     <span className="strong ellipsis">{p.fullname}</span>
-                    <span className="muted tiny">Написать сообщение</span>
+                    <span className={`muted tiny${p.is_online ? " online-text" : ""}`}>
+                      {p.is_online
+                        ? "В сети"
+                        : p.show_online_status && p.last_access
+                          ? fmtLastAccess(p.last_access, tz)
+                          : "Статус скрыт"}
+                    </span>
                   </div>
                 </button>
               ))}
@@ -161,7 +167,9 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
         <Empty icon={<MessageCircle size={34} strokeWidth={1.4} />} title="Пока нет диалогов" text="Найдите человека через поиск выше и напишите первое сообщение." />
       )}
       {items && items.length > 0 && (
-        <div className="list">
+        <div className="stack gap-8 search-section">
+          <div className="muted tiny strong section-label">Диалоги</div>
+          <div className="list">
           {items.map((c) => (
             <button key={c.id} className="conv glass" onClick={() => onOpen(c)}>
               <div className="avatar">{c.name.trim().charAt(0).toUpperCase() || "?"}</div>
@@ -178,6 +186,7 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
             </button>
           ))}
           {more && <button className="btn btn-ghost" disabled={loadingMore} onClick={loadMore}>{loadingMore ? "Загружаю…" : "Показать ещё"}</button>}
+          </div>
         </div>
       )}
 

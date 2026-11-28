@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 import httpx
@@ -432,13 +433,13 @@ class MoodleRestClient(MoodleClient):
             trace.append(f"{function}: {len(found)}")
             log.info("contact search: %s -> %d", function, len(found))
             if found:
-                return found[:limit]
+                return await self._enrich_members(found[:limit])
 
         found = await self._search_users_by_field(q, limit, trace)
         if found:
-            return found[:limit]
+            return await self._enrich_members(found[:limit])
 
-        return await self._search_enrolled(q, limit, trace)
+        return await self._enrich_members(await self._search_enrolled(q, limit, trace))
 
     async def _search_users_by_field(self, needle: str, limit: int, trace: list[str]) -> list[Member]:
         """core_user_get_users: частичное совпадение по фамилии, имени, логину.
@@ -523,6 +524,37 @@ class MoodleRestClient(MoodleClient):
         trace.append(f"enrolled: {len(found)} (denied {denied})")
         log.info("contact search: enrolled fallback -> %d", len(found))
         return found
+
+    async def _enrich_members(self, members: list[Member]) -> list[Member]:
+        """Дозаполняет карточки поиска: онлайн и время последнего входа.
+
+        `core_user_get_users_by_field` отдаёт `lastaccess` одним пакетным
+        запросом. Поля `isonline` у него нет, поэтому онлайн считаем по
+        свежести входа и только если человек не скрыл статус.
+        """
+        if not members:
+            return members
+        rows: dict[int, dict[str, Any]] = {}
+        try:
+            data = await self._call(
+                "core_user_get_users_by_field", field="id", values=[m.id for m in members]
+            )
+        except MoodleError as exc:
+            log.info("contact search: статус недоступен: %s", exc.code)
+        else:
+            users = data.get("users") if isinstance(data, dict) else data
+            for item in users if isinstance(users, list) else []:
+                if isinstance(item, dict) and int(item.get("id") or 0):
+                    rows[int(item["id"])] = item
+        now = int(time.time())
+        for member in members:
+            row = rows.get(member.id) or {}
+            last = int(row.get("lastaccess") or 0)
+            member.last_access = last
+            hidden = row.get("showonlinestatus")
+            member.show_online_status = True if hidden is None else _as_bool(hidden)
+            member.is_online = bool(member.show_online_status and last and now - last < 300)
+        return members
 
     def _parse_contacts(self, data: Any) -> list[Member]:
         """Ответы веб-сервисов разной формы приводим к одному списку.
