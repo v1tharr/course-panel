@@ -320,7 +320,8 @@ async def contacts_search(q: str = "", limit: int = 20, user: TgUser = Depends(c
         raise await _guard(conn, exc) from exc
     finally:
         await client.aclose()
-    return {"items": [m.to_dict() for m in items]}
+    trace = list(getattr(client, "last_search_trace", []) or [])
+    return {"items": [m.to_dict() for m in items], "trace": trace}
 
 
 @router.post("/contacts/{user_id}/send")

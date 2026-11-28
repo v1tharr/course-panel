@@ -73,7 +73,7 @@ export const api = {
     call<{ items: Message[]; has_more: boolean; scheduled: Scheduled[] }>(`/conversations/${id}/messages?offset=${offset}&limit=${limit}`),
   member: (id: number) => call<{ member: MemberInfo | null }>(`/conversations/${id}/member`),
   searchContacts: (q: string, limit = 20) =>
-    call<{ items: MemberInfo[] }>(`/contacts/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+    call<{ items: MemberInfo[]; trace?: string[] }>(`/contacts/search?q=${encodeURIComponent(q)}&limit=${limit}`),
   sendToUser: (id: number, text: string) =>
     call<{ ok: boolean; message_id: number }>(`/contacts/${id}/send`, { method: "POST", body: JSON.stringify({ text }) }),
   send: (id: number, text: string) =>

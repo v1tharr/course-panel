@@ -23,6 +23,7 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
   const [people, setPeople] = useState<MemberInfo[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchErr, setSearchErr] = useState<string | null>(null);
+  const [trace, setTrace] = useState<string[]>([]);
   const searchSeq = useRef(0);
 
   // Шит первого сообщения: диалог в Moodle создаётся сам при отправке.
@@ -47,13 +48,14 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
   useEffect(() => {
     const q = query.trim();
     const seq = ++searchSeq.current;
-    if (q.length < 2) { setPeople(null); setSearching(false); setSearchErr(null); return; }
+    if (q.length < 2) { setPeople(null); setSearching(false); setSearchErr(null); setTrace([]); return; }
     setSearching(true); setSearchErr(null);
     const timer = setTimeout(async () => {
       try {
         const r = await api.searchContacts(q);
         if (seq !== searchSeq.current) return;   // ответ на устаревший ввод не показываем
         setPeople(r.items);
+        setTrace(r.trace ?? []);
       } catch (e) {
         if (seq !== searchSeq.current) return;
         if (e instanceof ApiError && e.code === "auth_expired") return onAuthLost();
@@ -132,7 +134,10 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
           {searchErr && <div className="inline-error">{searchErr}</div>}
           {searching && people === null && <div className="muted small search-empty">Ищу…</div>}
           {!searching && people?.length === 0 && !searchErr && (
-            <div className="muted small search-empty">Никого не нашли</div>
+            <>
+              <div className="muted small search-empty">Никого не нашли</div>
+              {trace.length > 0 && <div className="muted tiny search-trace">{trace.join(" · ")}</div>}
+            </>
           )}
           {people && people.length > 0 && (
             <div className="list">

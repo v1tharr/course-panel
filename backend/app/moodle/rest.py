@@ -86,6 +86,7 @@ class MoodleRestClient(MoodleClient):
         self.base_url = base_url.rstrip("/")
         self.token = token
         self.user_id = user_id
+        self.last_search_trace: list[str] = []
         self._timeout = timeout or settings.moodle_timeout_s
         self._client = httpx.AsyncClient(
             timeout=httpx.Timeout(self._timeout),
@@ -398,11 +399,15 @@ class MoodleRestClient(MoodleClient):
     async def search_contacts(self, query: str, limit: int = 20) -> list[Member]:
         """Поиск новых собеседников по ФИО или логину.
 
-        Сначала три поисковых веб-сервиса сообщений, затем core_user_get_users
-        (совпадение по фамилии, имени, логину и почте), затем обход участников
-        своих курсов. Первый непустой ответ выигрывает.
+        Порядок: три поисковых веб-сервиса сообщений, затем core_user_get_users
+        (фамилия, имя, логин, почта), затем обход участников своих курсов.
+        Первый непустой ответ выигрывает. Ход попыток складываем в
+        `last_search_trace`: интерфейс показывает его, когда ответ пустой,
+        чтобы причина была видна без чтения логов.
         """
         q = (query or "").strip()
+        trace: list[str] = []
+        self.last_search_trace = trace
         if len(q) < 2:
             return []
         if not self.user_id:
@@ -420,20 +425,22 @@ class MoodleRestClient(MoodleClient):
             try:
                 data = await self._call(function, **params)
             except MoodleError as exc:
-                log.info("contact search: %s -> %s", function, exc.code)
+                trace.append(f"{function}: {exc.code}")
+                log.warning("contact search: %s -> %s", function, exc.code)
                 continue
             found = self._parse_contacts(data)
+            trace.append(f"{function}: {len(found)}")
             log.info("contact search: %s -> %d", function, len(found))
             if found:
                 return found[:limit]
 
-        found = await self._search_users_by_field(q, limit)
+        found = await self._search_users_by_field(q, limit, trace)
         if found:
             return found[:limit]
 
-        return await self._search_enrolled(q, limit)
+        return await self._search_enrolled(q, limit, trace)
 
-    async def _search_users_by_field(self, needle: str, limit: int) -> list[Member]:
+    async def _search_users_by_field(self, needle: str, limit: int, trace: list[str]) -> list[Member]:
         """core_user_get_users: частичное совпадение по фамилии, имени, логину.
 
         Критерии пробуем по одному: одна запрещённая роль не должна обнулять
@@ -448,19 +455,21 @@ class MoodleRestClient(MoodleClient):
                     criteria=[{"key": key, "value": needle}],
                 )
             except MoodleError as exc:
-                log.info("contact search: core_user_get_users(%s) -> %s", key, exc.code)
+                trace.append(f"core_user_get_users({key}): {exc.code}")
+                log.warning("contact search: core_user_get_users(%s) -> %s", key, exc.code)
                 continue
-            for member in self._parse_contacts(data):
+            parsed = self._parse_contacts(data)
+            trace.append(f"core_user_get_users({key}): {len(parsed)}")
+            for member in parsed:
                 if member.id in seen:
                     continue
                 seen.add(member.id)
                 found.append(member)
                 if len(found) >= limit:
                     return found
-        log.info("contact search: core_user_get_users -> %d", len(found))
         return found
 
-    async def _search_enrolled(self, needle: str, limit: int) -> list[Member]:
+    async def _search_enrolled(self, needle: str, limit: int, trace: list[str]) -> list[Member]:
         """Резервный поиск: участники курсов текущего пользователя.
 
         `core_enrol_get_users_courses` и `core_enrol_get_enrolled_users` входят
@@ -469,22 +478,27 @@ class MoodleRestClient(MoodleClient):
         try:
             courses = await self._call("core_enrol_get_users_courses", userid=self.user_id)
         except MoodleError as exc:
-            log.info("contact search: core_enrol_get_users_courses -> %s", exc.code)
+            trace.append(f"core_enrol_get_users_courses: {exc.code}")
+            log.warning("contact search: core_enrol_get_users_courses -> %s", exc.code)
             return []
+
+        course_ids = [
+            int(c.get("id") or 0)
+            for c in (courses if isinstance(courses, list) else [])
+            if isinstance(c, dict) and int(c.get("id") or 0)
+        ]
+        trace.append(f"courses: {len(course_ids)}")
 
         low = needle.lower()
         found: list[Member] = []
         seen: set[int] = set()
-        for course in courses if isinstance(courses, list) else []:
-            if not isinstance(course, dict):
-                continue
-            cid = int(course.get("id") or 0)
-            if not cid:
-                continue
+        denied = 0
+        for cid in course_ids:
             try:
                 users = await self._call("core_enrol_get_enrolled_users", courseid=cid)
             except MoodleError as exc:
-                log.info("contact search: enrolled %s -> %s", cid, exc.code)
+                denied += 1
+                log.warning("contact search: enrolled %s -> %s", cid, exc.code)
                 continue
             for item in users if isinstance(users, list) else []:
                 if not isinstance(item, dict):
@@ -506,14 +520,21 @@ class MoodleRestClient(MoodleClient):
                 found.append(Member(id=mid, fullname=fullname))
                 if len(found) >= limit:
                     return found
+        trace.append(f"enrolled: {len(found)} (denied {denied})")
         log.info("contact search: enrolled fallback -> %d", len(found))
         return found
 
     def _parse_contacts(self, data: Any) -> list[Member]:
-        """Ответы трёх сервисов разной формы приводим к одному списку."""
+        """Ответы веб-сервисов разной формы приводим к одному списку.
+
+        `core_message_message_search_users` отдаёт два списка: `contacts` и
+        `noncontacts`. Второй обязателен: человек, которого ещё нет в контактах,
+        попадает именно туда, и без него поиск по людям вне своих контактов
+        возвращал пусто на живом Moodle.
+        """
         rows: list[dict[str, Any]] = []
         if isinstance(data, dict):
-            for key in ("users", "contacts", "list", "identity"):
+            for key in ("users", "contacts", "noncontacts", "list", "identity"):
                 value = data.get(key)
                 if isinstance(value, list):
                     rows.extend(item for item in value if isinstance(item, dict))
