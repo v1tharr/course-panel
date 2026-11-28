@@ -396,11 +396,11 @@ class MoodleRestClient(MoodleClient):
         return 0
 
     async def search_contacts(self, query: str, limit: int = 20) -> list[Member]:
-        """Поиск новых собеседников: три веб-сервиса по очереди.
+        """Поиск новых собеседников по ФИО или логину.
 
-        core_message_message_search_users -> core_message_search_contacts ->
-        core_user_search_identity. Цепочка идёт дальше, если сервис недоступен,
-        запрещён или вернул пусто; первый непустой ответ выигрывает.
+        Сначала три поисковых веб-сервиса сообщений, затем core_user_get_users
+        (совпадение по фамилии, имени, логину и почте), затем обход участников
+        своих курсов. Первый непустой ответ выигрывает.
         """
         q = (query or "").strip()
         if len(q) < 2:
@@ -426,7 +426,88 @@ class MoodleRestClient(MoodleClient):
             log.info("contact search: %s -> %d", function, len(found))
             if found:
                 return found[:limit]
-        return []
+
+        found = await self._search_users_by_field(q, limit)
+        if found:
+            return found[:limit]
+
+        return await self._search_enrolled(q, limit)
+
+    async def _search_users_by_field(self, needle: str, limit: int) -> list[Member]:
+        """core_user_get_users: частичное совпадение по фамилии, имени, логину.
+
+        Критерии пробуем по одному: одна запрещённая роль не должна обнулять
+        весь поиск.
+        """
+        found: list[Member] = []
+        seen: set[int] = set()
+        for key in ("lastname", "firstname", "username", "email"):
+            try:
+                data = await self._call(
+                    "core_user_get_users",
+                    criteria=[{"key": key, "value": needle}],
+                )
+            except MoodleError as exc:
+                log.info("contact search: core_user_get_users(%s) -> %s", key, exc.code)
+                continue
+            for member in self._parse_contacts(data):
+                if member.id in seen:
+                    continue
+                seen.add(member.id)
+                found.append(member)
+                if len(found) >= limit:
+                    return found
+        log.info("contact search: core_user_get_users -> %d", len(found))
+        return found
+
+    async def _search_enrolled(self, needle: str, limit: int) -> list[Member]:
+        """Резервный поиск: участники курсов текущего пользователя.
+
+        `core_enrol_get_users_courses` и `core_enrol_get_enrolled_users` входят
+        в мобильный сервис и не требуют права смотреть всех пользователей сайта.
+        """
+        try:
+            courses = await self._call("core_enrol_get_users_courses", userid=self.user_id)
+        except MoodleError as exc:
+            log.info("contact search: core_enrol_get_users_courses -> %s", exc.code)
+            return []
+
+        low = needle.lower()
+        found: list[Member] = []
+        seen: set[int] = set()
+        for course in courses if isinstance(courses, list) else []:
+            if not isinstance(course, dict):
+                continue
+            cid = int(course.get("id") or 0)
+            if not cid:
+                continue
+            try:
+                users = await self._call("core_enrol_get_enrolled_users", courseid=cid)
+            except MoodleError as exc:
+                log.info("contact search: enrolled %s -> %s", cid, exc.code)
+                continue
+            for item in users if isinstance(users, list) else []:
+                if not isinstance(item, dict):
+                    continue
+                mid = int(item.get("id") or 0)
+                if not mid or mid == self.user_id or mid in seen:
+                    continue
+                fullname = plain_text(
+                    str(
+                        item.get("fullname")
+                        or " ".join(
+                            part for part in (item.get("firstname"), item.get("lastname")) if part
+                        )
+                    )
+                )
+                if not fullname or low not in fullname.lower():
+                    continue
+                seen.add(mid)
+                found.append(Member(id=mid, fullname=fullname))
+                if len(found) >= limit:
+                    return found
+        log.info("contact search: enrolled fallback -> %d", len(found))
+        return found
 
     def _parse_contacts(self, data: Any) -> list[Member]:
         """Ответы трёх сервисов разной формы приводим к одному списку."""

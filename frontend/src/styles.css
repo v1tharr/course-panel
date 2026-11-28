@@ -406,3 +406,26 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--muted) 
 /* Статус собеседника в шапке чата: «в сети» — зелёным текстом. */
 .online-text { color: #2fbf5a; font-weight: 600; }
 .avatar.big { width: 52px; height: 52px; font-size: 20px; }
+
+/* --- поиск людей -------------------------------------------------------- */
+/* Глобальное правило input, textarea, select рисует рамку и фон; внутри
+   стеклянной плашки поиска она выглядит как вложенный квадрат — гасим её. */
+.search-field {
+  display: flex; align-items: center; gap: 10px;
+  padding: 4px 8px 4px 14px; border-radius: 18px;
+}
+.search-icon { flex: none; color: var(--muted); }
+.search-input {
+  flex: 1 1 auto; min-width: 0;
+  background: transparent; border: 0; border-radius: 0;
+  padding: 11px 0; font-size: 15px;
+  box-shadow: none;
+}
+.search-input:focus { border-color: transparent; box-shadow: none; }
+.search-clear {
+  flex: none; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; color: var(--muted);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.search-empty { padding: 4px 2px; }
+.section-label { padding-left: 2px; letter-spacing: .04em; text-transform: uppercase; }
