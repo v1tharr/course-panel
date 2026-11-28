@@ -9,7 +9,7 @@ import time
 
 from app.moodle.base import MoodleClient
 from app.moodle.errors import AuthExpired
-from app.moodle.models import Conversation, Member, Message, SiteInfo
+from app.moodle.models import Conversation, Member, Message, Notification, SiteInfo
 
 _SEED = [
     ("Анна Петрова", "Преподаватель", [
@@ -99,6 +99,45 @@ class MockMoodleClient(MoodleClient):
             self.conv[conv_index].last_message = last.text
             self.conv[conv_index].last_time = last.time
             self.conv[conv_index].last_message_id = last.id
+
+        self.notifs: list[Notification] = [
+            Notification(
+                id=1,
+                subject="Оценка за задание",
+                message="Задание «Курсовая работа» оценено: 85 из 100.",
+                time_created=clock - 1800,
+                read=False,
+                context_name="Базы данных",
+                component="mod_assign",
+            ),
+            Notification(
+                id=2,
+                subject="Новое сообщение в курсе",
+                message="Преподаватель ответил в форуме «Вопросы по лабораторным».",
+                time_created=clock - 7200,
+                read=False,
+                context_name="Введение в Python",
+                component="mod_forum",
+            ),
+            Notification(
+                id=3,
+                subject="Курс доступен",
+                message="Открыта запись на курс «Генерирующие системы».",
+                time_created=clock - 86400,
+                read=True,
+                context_name="Генерирующие системы",
+                component="core_course",
+            ),
+            Notification(
+                id=4,
+                subject="Задание проверено",
+                message="Комментарий к работе: «Хорошо, но не хватает выводов».",
+                time_created=clock - 3 * 86400,
+                read=True,
+                context_name="Аппаратное терпение",
+                component="mod_assign",
+            ),
+        ]
 
     def _persist(self) -> None:
         MockMoodleClient._store[self.key] = self
@@ -209,6 +248,22 @@ class MockMoodleClient(MoodleClient):
             if len(found) >= limit:
                 break
         return found
+
+    async def list_notifications(self, limit: int = 30, offset: int = 0) -> list[Notification]:  # noqa: D102
+        await asyncio.sleep(0.08)
+        items = sorted(self.notifs, key=lambda n: n.time_created, reverse=True)
+        return [Notification(**vars(n)) for n in items[offset : offset + limit]]
+
+    async def mark_notification_read(self, notification_id: int) -> None:  # noqa: D102
+        for item in self.notifs:
+            if item.id == notification_id:
+                item.read = True
+        self._persist()
+
+    async def mark_all_notifications_read(self) -> None:  # noqa: D102
+        for item in self.notifs:
+            item.read = True
+        self._persist()
 
     async def send_to_user(self, user_id: int, text: str) -> int:  # noqa: D102
         await asyncio.sleep(random.uniform(0.1, 0.3))

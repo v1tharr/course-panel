@@ -45,6 +45,15 @@ CREATE TABLE IF NOT EXISTS scheduled_messages (
     updated_at        INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS hidden_notifications (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    connection_id   INTEGER NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+    notification_id INTEGER NOT NULL,
+    created_at      INTEGER NOT NULL,
+    UNIQUE(connection_id, notification_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_hidden_conn ON hidden_notifications(connection_id);
 CREATE INDEX IF NOT EXISTS idx_sched_due ON scheduled_messages(status, send_at);
 CREATE INDEX IF NOT EXISTS idx_sched_conv ON scheduled_messages(connection_id, conversation_id);
 """
@@ -342,6 +351,30 @@ async def to_notify() -> list[dict[str, Any]]:
 
 async def mark_notified(sched_id: int) -> None:
     await run("UPDATE scheduled_messages SET notified=1 WHERE id=?", (sched_id,))
+
+
+# --- скрытые уведомления (только внутри Mini App) ----------------------------
+
+
+async def hide_notification(connection_id: int, notification_id: int) -> None:
+    """Прячет уведомление в интерфейсе. В Moodle ничего не удаляется."""
+    await run(
+        """INSERT OR IGNORE INTO hidden_notifications(connection_id, notification_id, created_at)
+           VALUES(?,?,?)""",
+        (connection_id, notification_id, now()),
+    )
+
+
+async def hidden_notification_ids(connection_id: int) -> set[int]:
+    rows = await many(
+        "SELECT notification_id FROM hidden_notifications WHERE connection_id=?",
+        (connection_id,),
+    )
+    return {int(r["notification_id"]) for r in rows}
+
+
+async def unhide_all(connection_id: int) -> None:
+    await run("DELETE FROM hidden_notifications WHERE connection_id=?", (connection_id,))
 
 
 @asynccontextmanager

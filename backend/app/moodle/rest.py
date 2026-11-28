@@ -19,7 +19,7 @@ from app.moodle.errors import (
     ServerUnreachable,
     UnknownResult,
 )
-from app.moodle.models import Conversation, Member, Message, SiteInfo
+from app.moodle.models import Conversation, Member, Message, Notification, SiteInfo
 
 log = logging.getLogger("app.moodle.rest")
 
@@ -588,6 +588,75 @@ class MoodleRestClient(MoodleClient):
             fullname = plain_text(str(raw_name)) or str(row.get("email") or "") or f"Пользователь {mid}"
             members.append(Member(id=mid, fullname=fullname))
         return members
+
+    async def list_notifications(self, limit: int = 30, offset: int = 0) -> list[Notification]:
+        """Всплывающие уведомления пользователя, свежие сверху.
+
+        `message_popup_get_popup_notifications` входит в мобильный сервис и
+        отдаёт оценки, сообщения курсов и системные события. Если роль или
+        сборка Moodle метод не разрешает — возвращаем пустой список, экран
+        показывает «Уведомлений нет» вместо ошибки.
+        """
+        if not self.user_id:
+            await self.site_info()
+        try:
+            data = await self._call(
+                "message_popup_get_popup_notifications",
+                useridto=self.user_id,
+                limit=min(max(1, limit), 50),
+                offset=max(0, offset),
+            )
+        except MoodleError as exc:
+            log.info("уведомления недоступны: %s", exc.code)
+            return []
+        rows = data.get("notifications") if isinstance(data, dict) else data
+        out: list[Notification] = []
+        for item in rows if isinstance(rows, list) else []:
+            if not isinstance(item, dict):
+                continue
+            nid = int(item.get("id") or 0)
+            if not nid:
+                continue
+            out.append(
+                Notification(
+                    id=nid,
+                    subject=plain_text(str(item.get("subject") or "")),
+                    message=plain_text(
+                        str(
+                            item.get("fullmessagehtml")
+                            or item.get("fullmessage")
+                            or item.get("smallmessage")
+                            or ""
+                        )
+                    ),
+                    time_created=int(item.get("timecreated") or 0),
+                    read=bool(int(item.get("timeread") or 0)),
+                    context_url=str(item.get("contexturl") or ""),
+                    context_name=str(item.get("contexturlname") or ""),
+                    component=str(item.get("component") or ""),
+                )
+            )
+        return out
+
+    async def mark_notification_read(self, notification_id: int) -> None:
+        """Отметить одно уведомление прочитанным. Права роли могут запрещать."""
+        try:
+            await self._call(
+                "core_message_mark_notification_read", notificationid=notification_id
+            )
+        except MoodleError as exc:
+            log.info("отметка уведомления недоступна: %s", exc.code)
+
+    async def mark_all_notifications_read(self) -> None:
+        """Отметить все уведомления прочитанными в Moodle."""
+        if not self.user_id:
+            await self.site_info()
+        try:
+            await self._call(
+                "core_message_mark_all_notifications_as_read", useridto=self.user_id
+            )
+        except MoodleError as exc:
+            log.info("отметка всех уведомлений недоступна: %s", exc.code)
 
     async def send_to_user(self, user_id: int, text: str) -> int:
         """Первое сообщение новому собеседнику: диалог создаёт сам Moodle.

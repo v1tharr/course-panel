@@ -47,6 +47,22 @@ class Member:
 
 
 @dataclass
+class Notification:
+    """Уведомление Moodle: оценка, сообщение в курсе, системное событие."""
+
+    id: int
+    subject: str = ""
+    message: str = ""
+    time_created: int = 0
+    read: bool = False
+    context_url: str = ""
+    context_name: str = ""
+    component: str = ""
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+@dataclass
 class Message:
     id: int
     conversation_id: int

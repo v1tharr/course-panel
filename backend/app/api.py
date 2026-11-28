@@ -375,6 +375,68 @@ async def send(conversation_id: int, body: SendIn, user: TgUser = Depends(curren
     return {"ok": True, "message_id": msg_id}
 
 
+# --- уведомления -------------------------------------------------------------
+
+
+@router.get("/notifications")
+async def notifications(
+    limit: int = 30, offset: int = 0, user: TgUser = Depends(current_user)
+) -> dict[str, Any]:
+    """Уведомления Moodle без скрытых в Mini App."""
+    conn, client = await _with_client(user)
+    try:
+        items = await client.list_notifications(
+            limit=min(max(1, limit), 50), offset=max(0, offset)
+        )
+    except MoodleError as exc:
+        raise await _guard(conn, exc) from exc
+    finally:
+        await client.aclose()
+    hidden = await db.hidden_notification_ids(conn["id"])
+    visible = [n for n in items if n.id not in hidden]
+    return {
+        "items": [n.to_dict() for n in visible],
+        "unread": sum(1 for n in visible if not n.read),
+    }
+
+
+@router.post("/notifications/read-all")
+async def notifications_read_all(user: TgUser = Depends(current_user)) -> dict[str, bool]:
+    """Отметить все уведомления прочитанными — и здесь, и в Moodle."""
+    conn, client = await _with_client(user)
+    try:
+        await client.mark_all_notifications_read()
+    except MoodleError as exc:
+        raise await _guard(conn, exc) from exc
+    finally:
+        await client.aclose()
+    return {"ok": True}
+
+
+@router.post("/notifications/{notification_id}/read")
+async def notification_read(
+    notification_id: int, user: TgUser = Depends(current_user)
+) -> dict[str, bool]:
+    conn, client = await _with_client(user)
+    try:
+        await client.mark_notification_read(notification_id)
+    except MoodleError as exc:
+        raise await _guard(conn, exc) from exc
+    finally:
+        await client.aclose()
+    return {"ok": True}
+
+
+@router.delete("/notifications/{notification_id}")
+async def notification_hide(
+    notification_id: int, user: TgUser = Depends(current_user)
+) -> dict[str, bool]:
+    """Скрывает уведомление только в Mini App: в Moodle ничего не удаляется."""
+    conn = await _need_conn(user)
+    await db.hide_notification(conn["id"], notification_id)
+    return {"ok": True}
+
+
 # --- отложенные -------------------------------------------------------------
 
 
