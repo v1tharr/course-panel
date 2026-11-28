@@ -209,3 +209,20 @@ class MockMoodleClient(MoodleClient):
             if len(found) >= limit:
                 break
         return found
+
+    async def send_to_user(self, user_id: int, text: str) -> int:  # noqa: D102
+        await asyncio.sleep(random.uniform(0.1, 0.3))
+        conv_id: int | None = None
+        for conv in self.conv.values():
+            if user_id in conv.member_ids and not conv.is_group:
+                conv_id = conv.id
+                break
+        if conv_id is None:
+            index = user_id - 2000
+            name = _DIRECTORY[index] if 0 <= index < len(_DIRECTORY) else "Новый собеседник"
+            conv_id = (max(self.conv) + 1) if self.conv else 1
+            self.conv[conv_id] = Conversation(id=conv_id, name=name, member_ids=[user_id])
+            self.chat[conv_id] = []
+        message_id = await self.send_message(conv_id, text)
+        self._persist()
+        return message_id

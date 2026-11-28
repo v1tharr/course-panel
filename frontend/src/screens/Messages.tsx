@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, fmtTime } from "../api";
-import type { Conversation } from "../api";
-import { Empty, ErrorBox, Spinner } from "../components";
-import { Clock, MessageCircle } from "lucide-react";
+import type { Conversation, MemberInfo } from "../api";
+import { Empty, ErrorBox, Sheet, Spinner } from "../components";
+import { Clock, MessageCircle, Search, X } from "lucide-react";
+import { haptic } from "../tg";
 
 type Props = {
   tz: string;
@@ -17,6 +18,19 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
   const [err, setErr] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
 
+  // Поиск новых собеседников: запрос уходит через 350 мс после последнего символа.
+  const [query, setQuery] = useState("");
+  const [people, setPeople] = useState<MemberInfo[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchErr, setSearchErr] = useState<string | null>(null);
+  const searchSeq = useRef(0);
+
+  // Шит первого сообщения: диалог в Moodle создаётся сам при отправке.
+  const [target, setTarget] = useState<MemberInfo | null>(null);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sheetErr, setSheetErr] = useState<string | null>(null);
+
   const load = useCallback(async () => {
     setErr(null); setItems(null);
     try {
@@ -30,6 +44,28 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
 
   useEffect(() => { void load(); }, [load]);
 
+  useEffect(() => {
+    const q = query.trim();
+    const seq = ++searchSeq.current;
+    if (q.length < 2) { setPeople(null); setSearching(false); setSearchErr(null); return; }
+    setSearching(true); setSearchErr(null);
+    const timer = setTimeout(async () => {
+      try {
+        const r = await api.searchContacts(q);
+        if (seq !== searchSeq.current) return;   // ответ на устаревший ввод не показываем
+        setPeople(r.items);
+      } catch (e) {
+        if (seq !== searchSeq.current) return;
+        if (e instanceof ApiError && e.code === "auth_expired") return onAuthLost();
+        setPeople([]);
+        setSearchErr(e instanceof ApiError ? e.message : "Не удалось выполнить поиск");
+      } finally {
+        if (seq === searchSeq.current) setSearching(false);
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [query, onAuthLost]);
+
   const loadMore = async () => {
     if (!items) return;
     setLoadingMore(true);
@@ -39,12 +75,86 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
     } catch (e) { setErr(e instanceof ApiError ? e.message : "Ошибка"); } finally { setLoadingMore(false); }
   };
 
+  const openPerson = (p: MemberInfo) => {
+    // Если личный диалог уже есть — открываем его, иначе пишем первое сообщение.
+    const existing = items?.find((c) => !c.is_group && c.member_ids.includes(p.id));
+    if (existing) { onOpen(existing); return; }
+    setTarget(p); setDraft(""); setSheetErr(null);
+  };
+
+  const sendFirst = async () => {
+    const body = draft.trim();
+    if (!target || !body || sending) return;
+    setSending(true); setSheetErr(null);
+    try {
+      await api.sendToUser(target.id, body);
+      haptic("success");
+      const name = target.fullname;
+      const userId = target.id;
+      setTarget(null); setDraft(""); setQuery(""); setPeople(null);
+      const r = await api.conversations(0, 30);
+      setItems(r.items); setMore(r.has_more); onUnread(r.unread_total);
+      const created = r.items.find((c) => !c.is_group && c.member_ids.includes(userId));
+      if (created) onOpen(created);
+      else setErr(`Сообщение отправлено (${name}). Диалог появится в списке после обновления.`);
+    } catch (e) {
+      haptic("error");
+      if (e instanceof ApiError && e.code === "auth_expired") { setTarget(null); return onAuthLost(); }
+      setSheetErr(e instanceof ApiError ? e.message : "Не удалось отправить");
+    } finally { setSending(false); }
+  };
+
+  const showPeople = query.trim().length >= 2;
+
   return (
     <div className="page pad-top">
       <h2 className="page-title">Сообщения</h2>
+
+      <div className="search-field glass">
+        <Search size={17} strokeWidth={1.8} className="search-icon" />
+        <input
+          className="search-input"
+          value={query}
+          placeholder="Найти человека"
+          aria-label="Поиск людей"
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        {query && (
+          <button className="search-clear" onClick={() => setQuery("")} aria-label="Очистить поиск">
+            <X size={15} strokeWidth={2} />
+          </button>
+        )}
+      </div>
+
+      {showPeople && (
+        <div className="stack gap-8">
+          <div className="muted tiny strong section-label">Люди</div>
+          {searchErr && <div className="inline-error">{searchErr}</div>}
+          {searching && people === null && <div className="muted small search-empty">Ищу…</div>}
+          {!searching && people?.length === 0 && !searchErr && (
+            <div className="muted small search-empty">Никого не нашли</div>
+          )}
+          {people && people.length > 0 && (
+            <div className="list">
+              {people.map((p) => (
+                <button key={p.id} className="conv glass contact-row" onClick={() => openPerson(p)}>
+                  <div className="avatar">{p.fullname.trim().charAt(0).toUpperCase() || "?"}</div>
+                  <div className="grow col">
+                    <span className="strong ellipsis">{p.fullname}</span>
+                    <span className="muted tiny">Написать сообщение</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {err && <ErrorBox message={err} onRetry={load} />}
       {!err && items === null && <Spinner label="Загружаю диалоги…" />}
-      {!err && items?.length === 0 && <Empty icon={<MessageCircle size={34} strokeWidth={1.4} />} title="Пока нет диалогов" text="Личные сообщения из Moodle появятся здесь. Новые диалоги пока создаются на сайте." />}
+      {!err && items?.length === 0 && !showPeople && (
+        <Empty icon={<MessageCircle size={34} strokeWidth={1.4} />} title="Пока нет диалогов" text="Найдите человека через поиск выше и напишите первое сообщение." />
+      )}
       {items && items.length > 0 && (
         <div className="list">
           {items.map((c) => (
@@ -65,6 +175,26 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
           {more && <button className="btn btn-ghost" disabled={loadingMore} onClick={loadMore}>{loadingMore ? "Загружаю…" : "Показать ещё"}</button>}
         </div>
       )}
+
+      <Sheet open={!!target} onClose={() => { if (!sending) setTarget(null); }} title="Новое сообщение">
+        <div className="stack gap-12">
+          <div className="row gap-12">
+            <span className="avatar">{target?.fullname.trim().charAt(0).toUpperCase() || "?"}</span>
+            <div className="col grow">
+              <span className="strong ellipsis">{target?.fullname}</span>
+              <span className="muted tiny">Диалог создастся в Moodle автоматически</span>
+            </div>
+          </div>
+          <label className="field">
+            <span>Текст</span>
+            <textarea rows={4} value={draft} placeholder="Сообщение…" onChange={(e) => setDraft(e.target.value)} />
+          </label>
+          {sheetErr && <div className="inline-error">{sheetErr}</div>}
+          <button className="btn btn-primary" disabled={!draft.trim() || sending} onClick={sendFirst}>
+            {sending ? "Отправляю…" : "Отправить"}
+          </button>
+        </div>
+      </Sheet>
     </div>
   );
 }

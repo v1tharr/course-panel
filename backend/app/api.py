@@ -323,6 +323,22 @@ async def contacts_search(q: str = "", limit: int = 20, user: TgUser = Depends(c
     return {"items": [m.to_dict() for m in items]}
 
 
+@router.post("/contacts/{user_id}/send")
+async def contact_send(user_id: int, body: SendIn, user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    """Первое сообщение новому собеседнику: диалог в Moodle создаётся сам."""
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(status_code=422, detail={"code": "empty_text", "message": "Введите текст сообщения"})
+    conn, client = await _with_client(user)
+    try:
+        message_id = await client.send_to_user(user_id, text)
+    except MoodleError as exc:
+        raise await _guard(conn, exc) from exc
+    finally:
+        await client.aclose()
+    return {"ok": True, "message_id": message_id}
+
+
 @router.get("/conversations/{conversation_id}/messages")
 async def messages(conversation_id: int, offset: int = 0, limit: int = 30, user: TgUser = Depends(current_user)) -> dict[str, Any]:
     conn, client = await _with_client(user)
