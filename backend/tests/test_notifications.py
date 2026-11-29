@@ -102,3 +102,18 @@ def test_clean_notif_text_strips_digest_footer_and_styles():
 
     raw_inline = "Преподаватель ответил в теме. Изменить настройки дайджеста форума"
     assert _clean_notif_text(raw_inline) == "Преподаватель ответил в теме."
+
+    raw_due = (
+        "Здравствуйте Студент.\n\n"
+        "Скоро наступит срок сдачи задания ЛАБОРАТОРНАЯ\n"
+        "РАБОТА №3 ПО БАЗАМ ДАННЫХ\n"
+        "по курсу Базы данных.\n\n"
+        "СРОК СДАЧИ: ВТОРНИК, 1 ДЕКАБРЯ 2026, 14:00\n\n"
+        "Перейти к заданию [1]\n\n"
+        "Links:\n------\n[1] https://moodle.example.edu/mod/assign/view.php?id=123"
+    )
+    cleaned = _clean_notif_text(raw_due)
+    assert "Links:" not in cleaned
+    assert "Перейти к заданию" not in cleaned
+    assert "[1]" not in cleaned
+    assert "ЛАБОРАТОРНАЯ РАБОТА №3 ПО БАЗАМ ДАННЫХ по курсу Базы данных." in cleaned

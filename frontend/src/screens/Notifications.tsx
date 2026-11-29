@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TouchEvent } from "react";
-import { ArrowLeft, Bell, ExternalLink, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, Bell, CheckCheck, ExternalLink, RefreshCw, X } from "lucide-react";
 import { api, ApiError, fmtTime } from "../api";
 import type { Notification } from "../api";
 import { Empty, ErrorBox, Glass, Spinner } from "../components";
@@ -190,11 +190,13 @@ export function Notifications({ tz, onBack, onAuthLost, onUnread }: Props) {
         <h2 className="grow ellipsis">Уведомления</h2>
         <button
           type="button"
-          className="notif-read-all"
+          className="icon-btn notif-read-all-btn"
           onClick={() => void markAll()}
           disabled={!hasUnread}
+          aria-label="Прочитать все"
+          title="Прочитать все"
         >
-          Прочитать все
+          <CheckCheck size={18} strokeWidth={1.8} />
         </button>
         <button
           type="button"

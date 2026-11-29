@@ -47,7 +47,8 @@ _PERMISSION_CODES = {"accessexception_permission", "nopermissions", "requiredcap
 
 _STYLE_SCRIPT_RE = re.compile(r"<\s*(style|script)\b[^>]*>.*?<\s*/\s*\1\s*>", re.IGNORECASE | re.DOTALL)
 _NOTIF_FOOTER_RE = re.compile(
-    r"(?:\n\s*-{5,}\s*\n|"
+    r"(?:\n\s*Links:\s*(?:\n|$)|"
+    r"\n\s*-{5,}\s*(?:\n|$)|"
     r"(?:\n|\s*[-–—|·]\s*|\s*)\s*(?:Вы можете изменить настройки дайджеста|Измените настройки дайджеста|"
     r"Изменить настройки дайджеста|Настройки дайджеста|Отписаться от этого форума|"
     r"Отписаться от этой темы|Посмотреть сообщение в контексте|Перейти к сообщению в контексте|"
@@ -56,20 +57,32 @@ _NOTIF_FOOTER_RE = re.compile(
     r").*",
     re.IGNORECASE | re.DOTALL,
 )
+_NOTIF_LINK_LINE_RE = re.compile(
+    r"^\s*(?:Перейти к заданию|Перейти к элементу|Перейти к тесту|Перейти к форуму|"
+    r"Просмотреть уведомление полностью|Go to activity|View full notification)\s*(?:\[\d+\])?\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_REF_NUM_RE = re.compile(r"\s*\[\d+\]")
 _MULTI_NL_RE = re.compile(r"\n{3,}")
 
 
 def _clean_notif_text(raw: str | None) -> str:
-    """Чистит HTML/стили и отрезает email-футер Moodle (дайджест, отписка и т.п.)."""
+    """Чистит HTML/стили, email-переносы и хвосты Moodle (Links:, дайджест, [1])."""
     if not raw:
         return ""
     stripped = _STYLE_SCRIPT_RE.sub("", str(raw))
-    text = plain_text(stripped)
+    text = plain_text(stripped).replace("\r\n", "\n").replace("\r", "\n")
     text = _NOTIF_FOOTER_RE.sub("", text)
-    lines = [line.strip() for line in text.splitlines()]
-    text = "\n".join(lines)
-    text = _MULTI_NL_RE.sub("\n\n", text).strip()
-    return text
+    text = _NOTIF_LINK_LINE_RE.sub("", text)
+    text = _REF_NUM_RE.sub("", text)
+    # Склеиваем искусственные переносы строк внутри одного абзаца (email hard-wrap в Moodle),
+    # сохраняя разделение между абзацами (\n\n).
+    paragraphs: list[str] = []
+    for block in re.split(r"\n\s*\n", text):
+        joined = " ".join(line.strip() for line in block.splitlines() if line.strip())
+        if joined:
+            paragraphs.append(joined)
+    return _MULTI_NL_RE.sub("\n\n", "\n\n".join(paragraphs)).strip()
 
 LOGIN_SERVICE = "moodle_mobile_app"
 
