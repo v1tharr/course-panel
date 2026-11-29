@@ -49,6 +49,13 @@ export function haptic(kind: "light" | "success" | "error" = "light"): void {
   else h.notificationOccurred(kind);
 }
 
+export function openExternal(url: string): void {
+  if (!url) return;
+  const w = tg();
+  if (w?.openLink) w.openLink(url);
+  else window.open(url, "_blank", "noopener,noreferrer");
+}
+
 export function useBackButton(active: boolean, onBack: () => void): void {
   // реализовано в App через useEffect — здесь только низкоуровневые вызовы
   const b = tg()?.BackButton;

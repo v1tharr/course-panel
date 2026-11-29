@@ -1,4 +1,4 @@
-import { Bell, Mail } from "lucide-react";
+import { Award, Bell, BookOpen, ChevronRight, Mail } from "lucide-react";
 import { Glass } from "../components";
 import type { Connection } from "../api";
 
@@ -8,9 +8,19 @@ type Props = {
   notifUnread: number | null;
   onOpenMessages: () => void;
   onOpenNotifications: () => void;
+  onOpenCourses: () => void;
+  onOpenGrades: () => void;
 };
 
-export function Home({ conn, unread, notifUnread, onOpenMessages, onOpenNotifications }: Props) {
+export function Home({
+  conn,
+  unread,
+  notifUnread,
+  onOpenMessages,
+  onOpenNotifications,
+  onOpenCourses,
+  onOpenGrades,
+}: Props) {
   return (
     <div className="page pad-top">
       <div className="hero left notif-hero">
@@ -44,6 +54,29 @@ export function Home({ conn, unread, notifUnread, onOpenMessages, onOpenNotifica
             <div className="muted small">{unread === null ? "Загружаю…" : unread === 0 ? "Всё прочитано" : "Нажмите, чтобы перейти"}</div>
           </div>
           {!!unread && <div className="badge">{unread}</div>}
+          <ChevronRight size={18} strokeWidth={1.7} className="muted" />
+        </div>
+      </Glass>
+
+      <Glass className="card tap" role="button" tabIndex={0} onClick={onOpenCourses} onKeyDown={(e) => e.key === "Enter" && onOpenCourses()}>
+        <div className="row gap-12">
+          <div className="tile-icon"><BookOpen size={20} strokeWidth={1.6} /></div>
+          <div className="grow">
+            <div className="strong">Мои курсы</div>
+            <div className="muted small">Список курсов, поиск и запись</div>
+          </div>
+          <ChevronRight size={18} strokeWidth={1.7} className="muted" />
+        </div>
+      </Glass>
+
+      <Glass className="card tap" role="button" tabIndex={0} onClick={onOpenGrades} onKeyDown={(e) => e.key === "Enter" && onOpenGrades()}>
+        <div className="row gap-12">
+          <div className="tile-icon"><Award size={20} strokeWidth={1.6} /></div>
+          <div className="grow">
+            <div className="strong">Оценки</div>
+            <div className="muted small">Итоговая таблица по курсам</div>
+          </div>
+          <ChevronRight size={18} strokeWidth={1.7} className="muted" />
         </div>
       </Glass>
     </div>

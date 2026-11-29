@@ -27,6 +27,14 @@ export type Notification = {
   time_created: number; read: boolean;
   context_url: string; context_name: string; component: string;
 };
+export type Course = {
+  id: number; fullname: string; shortname: string; category: string;
+  summary: string; progress: number | null; enrolled: boolean; url: string;
+};
+export type CourseGrade = {
+  course_id: number; course_name: string; grade: string; raw_grade: string;
+  rank: number | null; course_url: string; grade_url: string;
+};
 
 export class ApiError extends Error {
   code: string;
@@ -96,6 +104,13 @@ export const api = {
   readNotification: (id: number) => call<{ ok: boolean }>(`/notifications/${id}/read`, { method: "POST" }),
   readAllNotifications: () => call<{ ok: boolean }>("/notifications/read-all", { method: "POST" }),
   hideNotification: (id: number) => call<{ ok: boolean }>(`/notifications/${id}`, { method: "DELETE" }),
+  courses: () => call<{ items: Course[] }>("/courses"),
+  searchCourses: (q: string, limit = 20) =>
+    call<{ items: Course[] }>(`/courses/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+  enrolCourse: (id: number, password = "") =>
+    call<{ ok: boolean }>(`/courses/${id}/enrol`, { method: "POST", body: JSON.stringify({ password }) }),
+  unenrolCourse: (id: number) => call<{ ok: boolean }>(`/courses/${id}/unenrol`, { method: "POST" }),
+  grades: () => call<{ items: CourseGrade[] }>("/grades"),
 };
 
 export function fmtTime(epoch: number, tz: string, withDate = false): string {

@@ -86,3 +86,19 @@ def test_notifications_list_read_hide_and_isolation(monkeypatch):
 
         c.post("/api/moodle/disconnect", headers=h(501))
         c.post("/api/moodle/disconnect", headers=h(502))
+
+
+def test_clean_notif_text_strips_digest_footer_and_styles():
+    from app.moodle.rest import _clean_notif_text
+
+    raw = (
+        "<style>.foo { color: red; }</style>"
+        "<p>Опубликована новая лекция по модулю 3.</p>"
+        "<br>---------------------------------------------------------------------<br>"
+        "Это копия сообщения, отправленного на сайт.<br>"
+        "Изменить настройки дайджеста форума: https://moodle.example.edu/mod/forum/index.php"
+    )
+    assert _clean_notif_text(raw) == "Опубликована новая лекция по модулю 3."
+
+    raw_inline = "Преподаватель ответил в теме. Изменить настройки дайджеста форума"
+    assert _clean_notif_text(raw_inline) == "Преподаватель ответил в теме."

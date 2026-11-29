@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Protocol, runtime_checkable
 
-from app.moodle.models import Conversation, Member, Message, Notification, SiteInfo
+from app.moodle.models import Conversation, Course, CourseGrade, Member, Message, Notification, SiteInfo
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _BR_RE = re.compile(r"<\s*br\s*/?\s*>", re.IGNORECASE)
@@ -71,6 +71,26 @@ class MoodleClient(Protocol):
 
     async def mark_all_notifications_read(self) -> None:
         """Отметить все уведомления прочитанными в Moodle."""
+        ...
+
+    async def list_courses(self) -> list[Course]:
+        """Курсы, на которые записан пользователь."""
+        ...
+
+    async def search_courses(self, query: str, limit: int = 20) -> list[Course]:
+        """Поиск курсов по каталогу Moodle."""
+        ...
+
+    async def enrol_course(self, course_id: int, password: str = "") -> None:
+        """Самозапись на курс (опционально с кодовым словом)."""
+        ...
+
+    async def unenrol_course(self, course_id: int) -> None:
+        """Отписка от курса, если сервер Moodle разрешает это через API."""
+        ...
+
+    async def list_grades(self) -> list[CourseGrade]:
+        """Сводка итоговых оценок по курсам."""
         ...
 
     async def aclose(self) -> None: ...

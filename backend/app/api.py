@@ -68,6 +68,10 @@ class TzIn(BaseModel):
     timezone: str = Field(max_length=64)
 
 
+class EnrolIn(BaseModel):
+    password: str = Field(default="", max_length=200)
+
+
 # --- вспомогательное --------------------------------------------------------
 
 
@@ -77,6 +81,10 @@ def _fail(exc: MoodleError) -> HTTPException:
         "invalid_credentials": 401,
         "not_allowed": 403,
         "permission_denied": 403,
+        "enrol_key_required": 400,
+        "enrol_failed": 400,
+        "unenrol_failed": 400,
+        "unenrol_not_supported": 501,
         "mobile_api_disabled": 502,
         "server_unreachable": 502,
         "unknown_result": 504,
@@ -435,6 +443,84 @@ async def notification_hide(
     conn = await _need_conn(user)
     await db.hide_notification(conn["id"], notification_id)
     return {"ok": True}
+
+
+# --- курсы и оценки ---------------------------------------------------------
+
+
+@router.get("/courses")
+async def courses_list(user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    """Мои курсы Moodle."""
+    conn, client = await _with_client(user)
+    try:
+        items = await client.list_courses()
+    except MoodleError as exc:
+        raise await _guard(conn, exc) from exc
+    finally:
+        await client.aclose()
+    return {"items": [c.to_dict() for c in items]}
+
+
+@router.get("/courses/search")
+async def courses_search(
+    q: str = "", limit: int = 20, user: TgUser = Depends(current_user)
+) -> dict[str, Any]:
+    """Поиск курсов по каталогу Moodle."""
+    query = (q or "").strip()
+    if len(query) < 2:
+        return {"items": []}
+    conn, client = await _with_client(user)
+    try:
+        items = await client.search_courses(query, limit=min(max(1, limit), 30))
+    except MoodleError as exc:
+        raise await _guard(conn, exc) from exc
+    finally:
+        await client.aclose()
+    return {"items": [c.to_dict() for c in items]}
+
+
+@router.post("/courses/{course_id}/enrol")
+async def course_enrol(
+    course_id: int, body: EnrolIn | None = None, user: TgUser = Depends(current_user)
+) -> dict[str, bool]:
+    """Самозапись на курс (опционально с кодовым словом)."""
+    conn, client = await _with_client(user)
+    password = (body.password if body else "").strip()
+    try:
+        await client.enrol_course(course_id, password=password)
+    except MoodleError as exc:
+        raise await _guard(conn, exc) from exc
+    finally:
+        await client.aclose()
+    return {"ok": True}
+
+
+@router.post("/courses/{course_id}/unenrol")
+async def course_unenrol(
+    course_id: int, user: TgUser = Depends(current_user)
+) -> dict[str, bool]:
+    """Отписка от курса, если разрешено сервером Moodle."""
+    conn, client = await _with_client(user)
+    try:
+        await client.unenrol_course(course_id)
+    except MoodleError as exc:
+        raise await _guard(conn, exc) from exc
+    finally:
+        await client.aclose()
+    return {"ok": True}
+
+
+@router.get("/grades")
+async def grades_list(user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    """Сводная таблица оценок по курсам."""
+    conn, client = await _with_client(user)
+    try:
+        items = await client.list_grades()
+    except MoodleError as exc:
+        raise await _guard(conn, exc) from exc
+    finally:
+        await client.aclose()
+    return {"items": [g.to_dict() for g in items]}
 
 
 # --- отложенные -------------------------------------------------------------

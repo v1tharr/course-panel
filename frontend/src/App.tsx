@@ -6,13 +6,15 @@ import type { Connection, Conversation } from "./api";
 import { ErrorBox, Spinner } from "./components";
 import { Chat } from "./screens/Chat";
 import { Connect } from "./screens/Connect";
+import { Courses } from "./screens/Courses";
+import { Grades } from "./screens/Grades";
 import { Home } from "./screens/Home";
 import { Messages } from "./screens/Messages";
 import { Notifications } from "./screens/Notifications";
 import { Profile } from "./screens/Profile";
 import { inTelegram, tg } from "./tg";
 
-type Tab = "home" | "messages" | "profile" | "notifications";
+type Tab = "home" | "messages" | "profile" | "notifications" | "courses" | "grades";
 type Boot = { dev: boolean; demo: boolean; hosts: string[] };
 
 export function App() {
@@ -46,15 +48,16 @@ export function App() {
     return () => { alive = false; };
   }, [conn]);
 
-  // Кнопка «Назад» Telegram закрывает диалог или экран уведомлений.
+  // Кнопка «Назад» Telegram закрывает диалог или внутренние разделы Главной.
   useEffect(() => {
     const b = tg()?.BackButton;
     if (!b) return;
+    const isSub = tab === "notifications" || tab === "courses" || tab === "grades";
     const back = () => {
       if (chat) setChat(null);
-      else if (tab === "notifications") setTab("home");
+      else if (isSub) setTab("home");
     };
-    if (chat || tab === "notifications") { b.show(); b.onClick(back); }
+    if (chat || isSub) { b.show(); b.onClick(back); }
     else b.hide();
     return () => { b.offClick(back); };
   }, [chat, tab]);
@@ -115,6 +118,8 @@ export function App() {
                 notifUnread={notifUnread}
                 onOpenMessages={() => setTab("messages")}
                 onOpenNotifications={() => setTab("notifications")}
+                onOpenCourses={() => setTab("courses")}
+                onOpenGrades={() => setTab("grades")}
               />
             )}
             {tab === "notifications" && (
@@ -123,6 +128,18 @@ export function App() {
                 onBack={() => setTab("home")}
                 onAuthLost={authLost}
                 onUnread={setNotifUnread}
+              />
+            )}
+            {tab === "courses" && (
+              <Courses
+                onBack={() => setTab("home")}
+                onAuthLost={authLost}
+              />
+            )}
+            {tab === "grades" && (
+              <Grades
+                onBack={() => setTab("home")}
+                onAuthLost={authLost}
               />
             )}
             {tab === "messages" && <Messages tz={conn.timezone} onOpen={setChat} onAuthLost={authLost} onUnread={setUnread} />}

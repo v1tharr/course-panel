@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from typing import Any
 
@@ -19,7 +20,7 @@ from app.moodle.errors import (
     ServerUnreachable,
     UnknownResult,
 )
-from app.moodle.models import Conversation, Member, Message, Notification, SiteInfo
+from app.moodle.models import Conversation, Course, CourseGrade, Member, Message, Notification, SiteInfo
 
 log = logging.getLogger("app.moodle.rest")
 
@@ -33,6 +34,32 @@ _DISABLED_CODES = {
     "nofunctionsavailable",
 }
 _PERMISSION_CODES = {"accessexception_permission", "nopermissions", "requiredcapability"}
+
+_STYLE_SCRIPT_RE = re.compile(r"<\s*(style|script)\b[^>]*>.*?<\s*/\s*\1\s*>", re.IGNORECASE | re.DOTALL)
+_NOTIF_FOOTER_RE = re.compile(
+    r"(?:\n\s*-{5,}\s*\n|"
+    r"(?:\n|\s*[-–—|·]\s*|\s*)\s*(?:Вы можете изменить настройки дайджеста|Измените настройки дайджеста|"
+    r"Изменить настройки дайджеста|Настройки дайджеста|Отписаться от этого форума|"
+    r"Отписаться от этой темы|Посмотреть сообщение в контексте|Перейти к сообщению в контексте|"
+    r"Это копия сообщения|Change your forum digest|Unsubscribe from this forum|"
+    r"Unsubscribe from this discussion|See this post in context|This is a copy of a message)"
+    r").*",
+    re.IGNORECASE | re.DOTALL,
+)
+_MULTI_NL_RE = re.compile(r"\n{3,}")
+
+
+def _clean_notif_text(raw: str | None) -> str:
+    """Чистит HTML/стили и отрезает email-футер Moodle (дайджест, отписка и т.п.)."""
+    if not raw:
+        return ""
+    stripped = _STYLE_SCRIPT_RE.sub("", str(raw))
+    text = plain_text(stripped)
+    text = _NOTIF_FOOTER_RE.sub("", text)
+    lines = [line.strip() for line in text.splitlines()]
+    text = "\n".join(lines)
+    text = _MULTI_NL_RE.sub("\n\n", text).strip()
+    return text
 
 LOGIN_SERVICE = "moodle_mobile_app"
 
@@ -617,22 +644,20 @@ class MoodleRestClient(MoodleClient):
             nid = int(item.get("id") or 0)
             if not nid:
                 continue
+            cleaned_msg = (
+                _clean_notif_text(item.get("fullmessage"))
+                or _clean_notif_text(item.get("fullmessagehtml"))
+                or _clean_notif_text(item.get("smallmessage"))
+            )
             out.append(
                 Notification(
                     id=nid,
-                    subject=plain_text(str(item.get("subject") or "")),
-                    message=plain_text(
-                        str(
-                            item.get("fullmessagehtml")
-                            or item.get("fullmessage")
-                            or item.get("smallmessage")
-                            or ""
-                        )
-                    ),
+                    subject=_clean_notif_text(item.get("subject")),
+                    message=cleaned_msg,
                     time_created=int(item.get("timecreated") or 0),
                     read=bool(int(item.get("timeread") or 0)),
                     context_url=str(item.get("contexturl") or ""),
-                    context_name=str(item.get("contexturlname") or ""),
+                    context_name=plain_text(str(item.get("contexturlname") or "")),
                     component=str(item.get("component") or ""),
                 )
             )
@@ -657,6 +682,166 @@ class MoodleRestClient(MoodleClient):
             )
         except MoodleError as exc:
             log.info("отметка всех уведомлений недоступна: %s", exc.code)
+
+    async def list_courses(self) -> list[Course]:
+        """Курсы, на которые записан текущий пользователь."""
+        if not self.user_id:
+            await self.site_info()
+        data = await self._call("core_enrol_get_users_courses", userid=self.user_id)
+        rows = data if isinstance(data, list) else (data.get("courses") if isinstance(data, dict) else [])
+        out: list[Course] = []
+        for item in rows if isinstance(rows, list) else []:
+            if not isinstance(item, dict):
+                continue
+            cid = int(item.get("id") or 0)
+            if not cid:
+                continue
+            raw_prog = item.get("progress")
+            progress = float(raw_prog) if isinstance(raw_prog, (int, float)) else None
+            out.append(
+                Course(
+                    id=cid,
+                    fullname=plain_text(str(item.get("fullname") or item.get("displayname") or f"Курс #{cid}")),
+                    shortname=plain_text(str(item.get("shortname") or "")),
+                    category=plain_text(str(item.get("categoryname") or "")),
+                    summary=plain_text(str(item.get("summary") or "")),
+                    progress=progress,
+                    enrolled=True,
+                    url=f"{self.base_url}/course/view.php?id={cid}",
+                )
+            )
+        return out
+
+    async def search_courses(self, query: str, limit: int = 20) -> list[Course]:
+        """Поиск курсов по каталогу Moodle."""
+        q = (query or "").strip()
+        if len(q) < 2:
+            return []
+        if not self.user_id:
+            await self.site_info()
+        try:
+            enrolled_ids = {c.id for c in await self.list_courses()}
+        except MoodleError:
+            enrolled_ids = set()
+        data = await self._call(
+            "core_course_search_courses",
+            criterianame="search",
+            criteriavalue=q,
+            page=0,
+            perpage=min(max(1, limit), 30),
+        )
+        rows = data.get("courses") if isinstance(data, dict) else data
+        out: list[Course] = []
+        for item in rows if isinstance(rows, list) else []:
+            if not isinstance(item, dict):
+                continue
+            cid = int(item.get("id") or 0)
+            if not cid:
+                continue
+            out.append(
+                Course(
+                    id=cid,
+                    fullname=plain_text(str(item.get("fullname") or item.get("displayname") or f"Курс #{cid}")),
+                    shortname=plain_text(str(item.get("shortname") or "")),
+                    category=plain_text(str(item.get("categoryname") or "")),
+                    summary=plain_text(str(item.get("summary") or "")),
+                    progress=None,
+                    enrolled=cid in enrolled_ids,
+                    url=f"{self.base_url}/course/view.php?id={cid}",
+                )
+            )
+        return out
+
+    async def enrol_course(self, course_id: int, password: str = "") -> None:
+        """Самозапись на курс через enrol_self_enrol_user."""
+        args: dict[str, Any] = {"courseid": course_id}
+        if password:
+            args["password"] = password
+        data = await self._call("enrol_self_enrol_user", **args)
+        if isinstance(data, dict) and data.get("status"):
+            return
+        warnings = data.get("warnings") if isinstance(data, dict) else []
+        msg = ""
+        needs_key = False
+        for w in warnings if isinstance(warnings, list) else []:
+            if not isinstance(w, dict):
+                continue
+            wcode = str(w.get("warningcode") or "").lower()
+            wmsg = plain_text(str(w.get("message") or ""))
+            if wmsg and not msg:
+                msg = wmsg
+            if wcode in {"2", "3", "4"} or "password" in wcode or "key" in wcode or "кодов" in wmsg.lower() or "password" in wmsg.lower():
+                needs_key = True
+        if needs_key:
+            raise MoodleError(msg or "Для записи на курс требуется кодовое слово", code="enrol_key_required")
+        raise MoodleError(msg or "Самостоятельная запись на этот курс недоступна", code="enrol_failed")
+
+    async def unenrol_course(self, course_id: int) -> None:
+        """Отписка от курса, если сервер Moodle разрешает это через веб-сервис."""
+        if not self.user_id:
+            await self.site_info()
+        try:
+            data = await self._call("enrol_self_unenrol_user", courseid=course_id)
+            if isinstance(data, dict) and data.get("status", True):
+                return
+        except AuthExpired:
+            raise
+        except MoodleError as exc:
+            log.info("enrol_self_unenrol_user недоступен: %s", exc.code)
+
+        try:
+            await self._call(
+                "enrol_manual_unenrol_users",
+                enrolments=[{"userid": self.user_id, "courseid": course_id}],
+            )
+            return
+        except AuthExpired:
+            raise
+        except MoodleError as exc:
+            log.info("enrol_manual_unenrol_users недоступен: %s", exc.code)
+            raise MoodleError(
+                "Самоотписка через API недоступна на этом сервере Moodle — отпишитесь на странице курса в браузере",
+                code="unenrol_not_supported",
+            ) from exc
+
+    async def list_grades(self) -> list[CourseGrade]:
+        """Итоговые оценки по курсам (gradereport_overview_get_course_grades)."""
+        if not self.user_id:
+            await self.site_info()
+        try:
+            courses = await self.list_courses()
+        except AuthExpired:
+            raise
+        except MoodleError:
+            courses = []
+        course_map = {c.id: c for c in courses}
+
+        data = await self._call("gradereport_overview_get_course_grades", userid=self.user_id)
+        rows = data.get("grades") if isinstance(data, dict) else data
+        out: list[CourseGrade] = []
+        for item in rows if isinstance(rows, list) else []:
+            if not isinstance(item, dict):
+                continue
+            cid = int(item.get("courseid") or 0)
+            if not cid:
+                continue
+            course = course_map.get(cid)
+            raw_grade = "" if item.get("rawgrade") is None else str(item.get("rawgrade"))
+            grade_str = plain_text(str(item.get("grade") or "")) or "-"
+            rank_val = item.get("rank")
+            rank = int(rank_val) if isinstance(rank_val, int) else None
+            out.append(
+                CourseGrade(
+                    course_id=cid,
+                    course_name=course.fullname if course else f"Курс #{cid}",
+                    grade=grade_str,
+                    raw_grade=raw_grade,
+                    rank=rank,
+                    course_url=f"{self.base_url}/course/view.php?id={cid}",
+                    grade_url=f"{self.base_url}/grade/report/user/index.php?id={cid}",
+                )
+            )
+        return out
 
     async def send_to_user(self, user_id: int, text: str) -> int:
         """Первое сообщение новому собеседнику: диалог создаёт сам Moodle.

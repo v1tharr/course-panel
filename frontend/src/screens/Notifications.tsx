@@ -249,7 +249,7 @@ export function Notifications({ tz, onBack, onAuthLost, onUnread }: Props) {
 
                   <div className="notif-subject">
                     {!n.read && <span className="notif-dot" aria-hidden="true" />}
-                    <span>{n.subject || "Уведомление"}</span>
+                    <span className="notif-subject-text">{n.subject || "Уведомление"}</span>
                   </div>
 
                   {n.message && (
@@ -259,8 +259,8 @@ export function Notifications({ tz, onBack, onAuthLost, onUnread }: Props) {
                   )}
 
                   <div className="notif-meta">
-                    <span className="ellipsis">{n.context_name}</span>
-                    <span>{fmtTime(n.time_created, tz)}</span>
+                    <span className="notif-context ellipsis">{n.context_name}</span>
+                    <span className="notif-time">{fmtTime(n.time_created, tz)}</span>
                   </div>
 
                   {expanded && n.context_url && (

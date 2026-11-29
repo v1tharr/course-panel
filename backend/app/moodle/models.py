@@ -74,3 +74,36 @@ class Message:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+@dataclass
+class Course:
+    """Курс Moodle: свой или найденный через поиск."""
+
+    id: int
+    fullname: str
+    shortname: str = ""
+    category: str = ""
+    summary: str = ""
+    progress: float | None = None
+    enrolled: bool = True
+    url: str = ""
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class CourseGrade:
+    """Итоговая оценка по курсу."""
+
+    course_id: int
+    course_name: str
+    grade: str = "-"
+    raw_grade: str = ""
+    rank: int | None = None
+    course_url: str = ""
+    grade_url: str = ""
+
+    def to_dict(self) -> dict:
+        return asdict(self)

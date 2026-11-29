@@ -8,8 +8,8 @@ import random
 import time
 
 from app.moodle.base import MoodleClient
-from app.moodle.errors import AuthExpired
-from app.moodle.models import Conversation, Member, Message, Notification, SiteInfo
+from app.moodle.errors import AuthExpired, MoodleError
+from app.moodle.models import Conversation, Course, CourseGrade, Member, Message, Notification, SiteInfo
 
 _SEED = [
     ("Анна Петрова", "Преподаватель", [
@@ -139,6 +139,66 @@ class MockMoodleClient(MoodleClient):
             ),
         ]
 
+        demo_base = "https://moodle.example.edu"
+        self.courses: dict[int, Course] = {
+            101: Course(
+                id=101,
+                fullname="Базы данных и SQL",
+                shortname="DB-2026",
+                category="Информатика",
+                summary="Реляционные базы данных, проектирование схем и оптимизация запросов.",
+                progress=72.0,
+                enrolled=True,
+                url=f"{demo_base}/course/view.php?id=101",
+            ),
+            102: Course(
+                id=102,
+                fullname="Введение в Python",
+                shortname="PY-101",
+                category="Программирование",
+                summary="Основы языка Python, структуры данных и работа с API.",
+                progress=90.0,
+                enrolled=True,
+                url=f"{demo_base}/course/view.php?id=102",
+            ),
+            103: Course(
+                id=103,
+                fullname="Философия науки",
+                shortname="PHIL-204",
+                category="Гуманитарные дисциплины",
+                summary="История и методология научного познания.",
+                progress=45.0,
+                enrolled=True,
+                url=f"{demo_base}/course/view.php?id=103",
+            ),
+            104: Course(
+                id=104,
+                fullname="Веб-разработка на TypeScript",
+                shortname="WEB-TS",
+                category="Программирование",
+                summary="Современный фронтенд на React и TypeScript.",
+                progress=None,
+                enrolled=False,
+                url=f"{demo_base}/course/view.php?id=104",
+            ),
+            105: Course(
+                id=105,
+                fullname="Машинное обучение (закрытый)",
+                shortname="ML-301",
+                category="Информатика",
+                summary="Курс с записью по кодовому слову (демо-ключ: 2026).",
+                progress=None,
+                enrolled=False,
+                url=f"{demo_base}/course/view.php?id=105",
+            ),
+        }
+        self._course_keys: dict[int, str] = {105: "2026"}
+        self.grades: dict[int, tuple[str, str, int | None]] = {
+            101: ("85,00", "85.0", 4),
+            102: ("94,50", "94.5", 1),
+            103: ("-", "", None),
+        }
+
     def _persist(self) -> None:
         MockMoodleClient._store[self.key] = self
 
@@ -264,6 +324,67 @@ class MockMoodleClient(MoodleClient):
         for item in self.notifs:
             item.read = True
         self._persist()
+
+    async def list_courses(self) -> list[Course]:  # noqa: D102
+        await asyncio.sleep(0.06)
+        return [Course(**vars(c)) for c in self.courses.values() if c.enrolled]
+
+    async def search_courses(self, query: str, limit: int = 20) -> list[Course]:  # noqa: D102
+        await asyncio.sleep(0.06)
+        needle = (query or "").strip().lower()
+        if len(needle) < 2:
+            return []
+        found = [
+            Course(**vars(c))
+            for c in self.courses.values()
+            if needle in c.fullname.lower()
+            or needle in c.shortname.lower()
+            or needle in c.category.lower()
+        ]
+        return found[:limit]
+
+    async def enrol_course(self, course_id: int, password: str = "") -> None:  # noqa: D102
+        await asyncio.sleep(0.06)
+        course = self.courses.get(course_id)
+        if course is None:
+            raise MoodleError("Курс не найден", code="enrol_failed")
+        required_key = self._course_keys.get(course_id)
+        if required_key and password.strip() != required_key:
+            raise MoodleError("Для записи на курс требуется кодовое слово", code="enrol_key_required")
+        course.enrolled = True
+        if course.progress is None:
+            course.progress = 0.0
+        self.grades.setdefault(course_id, ("-", "", None))
+        self._persist()
+
+    async def unenrol_course(self, course_id: int) -> None:  # noqa: D102
+        await asyncio.sleep(0.06)
+        course = self.courses.get(course_id)
+        if course is None or not course.enrolled:
+            raise MoodleError("Вы не записаны на этот курс", code="unenrol_failed")
+        course.enrolled = False
+        self._persist()
+
+    async def list_grades(self) -> list[CourseGrade]:  # noqa: D102
+        await asyncio.sleep(0.06)
+        out: list[CourseGrade] = []
+        for cid, course in self.courses.items():
+            if not course.enrolled:
+                continue
+            grade, raw, rank = self.grades.get(cid, ("-", "", None))
+            grade_url = course.url.replace("/course/view.php", "/grade/report/user/index.php")
+            out.append(
+                CourseGrade(
+                    course_id=cid,
+                    course_name=course.fullname,
+                    grade=grade,
+                    raw_grade=raw,
+                    rank=rank,
+                    course_url=course.url,
+                    grade_url=grade_url,
+                )
+            )
+        return out
 
     async def send_to_user(self, user_id: int, text: str) -> int:  # noqa: D102
         await asyncio.sleep(random.uniform(0.1, 0.3))
