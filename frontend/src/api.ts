@@ -35,6 +35,13 @@ export type CourseGrade = {
   course_id: number; course_name: string; grade: string; raw_grade: string;
   rank: number | null; course_url: string; grade_url: string;
 };
+export type GradeItem = {
+  id: number; name: string; item_type: string; module: string;
+  grade: string; grade_max: string; percentage: string; feedback: string; url: string;
+};
+export type CourseModule = {
+  id: number; name: string; modname: string; section: string; url: string;
+};
 
 export class ApiError extends Error {
   code: string;
@@ -111,6 +118,9 @@ export const api = {
     call<{ ok: boolean }>(`/courses/${id}/enrol`, { method: "POST", body: JSON.stringify({ password }) }),
   unenrolCourse: (id: number) => call<{ ok: boolean }>(`/courses/${id}/unenrol`, { method: "POST" }),
   grades: () => call<{ items: CourseGrade[] }>("/grades"),
+  courseGrades: (id: number) => call<{ items: GradeItem[] }>(`/courses/${id}/grades`),
+  courseContents: (id: number, refresh = false) =>
+    call<{ items: CourseModule[]; cached: boolean }>(`/courses/${id}/contents${refresh ? "?refresh=true" : ""}`),
 };
 
 export function fmtTime(epoch: number, tz: string, withDate = false): string {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -23,6 +24,17 @@ router = APIRouter(prefix="/api")
 
 MAX_TEXT = 4000
 MAX_PER_USER = 200
+CONTENTS_CACHE_TTL_S = 15 * 60
+CONTENTS_CACHE_MAX = 500
+
+# Per-user кэш модулей курса: ключ (connection_id, course_id) -> (expires_at, items_dicts).
+# Общий между пользователями кэш намеренно не используется, чтобы не смешивать права групп.
+_contents_cache: dict[tuple[int, int], tuple[float, list[dict[str, Any]]]] = {}
+
+
+def _evict_user_cache(connection_id: int) -> None:
+    for key in [k for k in _contents_cache if k[0] == connection_id]:
+        _contents_cache.pop(key, None)
 
 
 # --- схемы ------------------------------------------------------------------
@@ -257,6 +269,9 @@ async def moodle_connect(body: ConnectIn, user: TgUser = Depends(current_user)) 
 
 @router.post("/moodle/disconnect")
 async def moodle_disconnect(user: TgUser = Depends(current_user)) -> dict[str, bool]:
+    conn = await db.get_connection(user.id)
+    if conn:
+        _evict_user_cache(conn["id"])
     await db.delete_connection(user.id)
     return {"ok": True}
 
@@ -523,6 +538,50 @@ async def grades_list(user: TgUser = Depends(current_user)) -> dict[str, Any]:
     finally:
         await client.aclose()
     return {"items": [g.to_dict() for g in items]}
+
+
+@router.get("/courses/{course_id}/grades")
+async def course_grades(course_id: int, user: TgUser = Depends(current_user)) -> dict[str, Any]:
+    """Детализация оценок по элементам конкретного курса."""
+    conn, client = await _with_client(user)
+    try:
+        items = await client.course_grade_items(course_id)
+    except MoodleError as exc:
+        raise await _guard(conn, exc) from exc
+    finally:
+        await client.aclose()
+    return {"items": [g.to_dict() for g in items]}
+
+
+@router.get("/courses/{course_id}/contents")
+async def course_contents(
+    course_id: int, refresh: bool = False, user: TgUser = Depends(current_user)
+) -> dict[str, Any]:
+    """Задания, тесты и материалы курса (только названия и ссылки, кэш per-user 15 мин)."""
+    conn, client = await _with_client(user)
+    key = (conn["id"], course_id)
+    now_ts = time.monotonic()
+    if not refresh:
+        cached = _contents_cache.get(key)
+        if cached and cached[0] > now_ts:
+            await client.aclose()
+            return {"items": cached[1], "cached": True}
+
+    try:
+        items = await client.course_contents(course_id)
+    except MoodleError as exc:
+        raise await _guard(conn, exc) from exc
+    finally:
+        await client.aclose()
+
+    serialized = [m.to_dict() for m in items]
+    if len(_contents_cache) >= CONTENTS_CACHE_MAX:
+        for k in [k for k, v in _contents_cache.items() if v[0] <= now_ts]:
+            _contents_cache.pop(k, None)
+        if len(_contents_cache) >= CONTENTS_CACHE_MAX:
+            _contents_cache.pop(next(iter(_contents_cache)))
+    _contents_cache[key] = (now_ts + CONTENTS_CACHE_TTL_S, serialized)
+    return {"items": serialized, "cached": False}
 
 
 # --- отложенные -------------------------------------------------------------

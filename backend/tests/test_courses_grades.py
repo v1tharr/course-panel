@@ -76,4 +76,31 @@ def test_courses_search_enrol_unenrol_and_grades(monkeypatch):
         assert first["course_url"].endswith("/course/view.php?id=101")
         assert first["grade_url"].endswith("/grade/report/user/index.php?id=101")
 
+        # 7. GET /api/courses/{id}/grades — детализация оценок по элементам курса
+        r_det = c.get("/api/courses/101/grades", headers=headers)
+        assert r_det.status_code == 200
+        det_items = r_det.json()["items"]
+        assert len(det_items) == 4
+        assert det_items[0]["url"].endswith("/mod/assign/view.php?id=5001")
+        assert det_items[-1]["item_type"] == "course"
+
+        # 8. GET /api/courses/{id}/contents — ленивое содержимое + per-user кэш
+        r_mod1 = c.get("/api/courses/101/contents", headers=headers)
+        assert r_mod1.status_code == 200
+        d1 = r_mod1.json()
+        assert d1["cached"] is False
+        assert len(d1["items"]) == 4
+        assert d1["items"][0]["modname"] == "assign"
+        assert d1["items"][0]["url"].startswith("https://")
+
+        # повторный запрос отдаёт из кэша
+        r_mod2 = c.get("/api/courses/101/contents", headers=headers)
+        assert r_mod2.status_code == 200
+        assert r_mod2.json()["cached"] is True
+
+        # ?refresh=true обходит кэш
+        r_mod3 = c.get("/api/courses/101/contents?refresh=true", headers=headers)
+        assert r_mod3.status_code == 200
+        assert r_mod3.json()["cached"] is False
+
         c.post("/api/moodle/disconnect", headers=headers)

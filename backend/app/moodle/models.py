@@ -107,3 +107,35 @@ class CourseGrade:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+@dataclass
+class GradeItem:
+    """Отдельный оцениваемый элемент внутри курса (задание, тест, итог)."""
+
+    id: int
+    name: str
+    item_type: str = ""
+    module: str = ""
+    grade: str = "-"
+    grade_max: str = ""
+    percentage: str = ""
+    feedback: str = ""
+    url: str = ""
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class CourseModule:
+    """Элемент курса для быстрой навигации по ссылке в Moodle."""
+
+    id: int
+    name: str
+    modname: str
+    section: str = ""
+    url: str = ""
+
+    def to_dict(self) -> dict:
+        return asdict(self)

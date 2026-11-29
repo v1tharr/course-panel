@@ -9,7 +9,17 @@ from __future__ import annotations
 import re
 from typing import Protocol, runtime_checkable
 
-from app.moodle.models import Conversation, Course, CourseGrade, Member, Message, Notification, SiteInfo
+from app.moodle.models import (
+    Conversation,
+    Course,
+    CourseGrade,
+    CourseModule,
+    GradeItem,
+    Member,
+    Message,
+    Notification,
+    SiteInfo,
+)
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _BR_RE = re.compile(r"<\s*br\s*/?\s*>", re.IGNORECASE)
@@ -91,6 +101,14 @@ class MoodleClient(Protocol):
 
     async def list_grades(self) -> list[CourseGrade]:
         """Сводка итоговых оценок по курсам."""
+        ...
+
+    async def course_grade_items(self, course_id: int) -> list[GradeItem]:
+        """Оцениваемые элементы внутри курса со ссылками на задания/тесты."""
+        ...
+
+    async def course_contents(self, course_id: int) -> list[CourseModule]:
+        """Разделы и модули курса (только названия, типы и ссылки)."""
         ...
 
     async def aclose(self) -> None: ...

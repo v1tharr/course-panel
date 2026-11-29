@@ -9,7 +9,17 @@ import time
 
 from app.moodle.base import MoodleClient
 from app.moodle.errors import AuthExpired, MoodleError
-from app.moodle.models import Conversation, Course, CourseGrade, Member, Message, Notification, SiteInfo
+from app.moodle.models import (
+    Conversation,
+    Course,
+    CourseGrade,
+    CourseModule,
+    GradeItem,
+    Member,
+    Message,
+    Notification,
+    SiteInfo,
+)
 
 _SEED = [
     ("Анна Петрова", "Преподаватель", [
@@ -385,6 +395,105 @@ class MockMoodleClient(MoodleClient):
                 )
             )
         return out
+
+    async def course_grade_items(self, course_id: int) -> list[GradeItem]:  # noqa: D102
+        await asyncio.sleep(0.05)
+        demo_base = "https://moodle.example.edu"
+        if course_id == 101:
+            return [
+                GradeItem(
+                    id=1,
+                    name="Лабораторная работа №1: ER-модель",
+                    item_type="mod",
+                    module="assign",
+                    grade="18,00",
+                    grade_max="20",
+                    percentage="90,00 %",
+                    feedback="Хорошая схема, аккуратные связи.",
+                    url=f"{demo_base}/mod/assign/view.php?id=5001",
+                ),
+                GradeItem(
+                    id=2,
+                    name="Тест по нормализации БД",
+                    item_type="mod",
+                    module="quiz",
+                    grade="27,00",
+                    grade_max="30",
+                    percentage="90,00 %",
+                    url=f"{demo_base}/mod/quiz/view.php?id=5002",
+                ),
+                GradeItem(
+                    id=3,
+                    name="Курсовая работа",
+                    item_type="mod",
+                    module="assign",
+                    grade="40,00",
+                    grade_max="50",
+                    percentage="80,00 %",
+                    feedback="Не хватает выводов в заключении.",
+                    url=f"{demo_base}/mod/assign/view.php?id=5003",
+                ),
+                GradeItem(
+                    id=4,
+                    name="Итого по курсу",
+                    item_type="course",
+                    grade="85,00",
+                    grade_max="100",
+                    percentage="85,00 %",
+                ),
+            ]
+        return [
+            GradeItem(
+                id=10,
+                name="Итоговый тест",
+                item_type="mod",
+                module="quiz",
+                grade="-",
+                grade_max="100",
+                url=f"{demo_base}/mod/quiz/view.php?id={course_id * 10 + 1}",
+            ),
+            GradeItem(
+                id=11,
+                name="Итого по курсу",
+                item_type="course",
+                grade=self.grades.get(course_id, ("-", "", None))[0],
+                grade_max="100",
+            ),
+        ]
+
+    async def course_contents(self, course_id: int) -> list[CourseModule]:  # noqa: D102
+        await asyncio.sleep(0.05)
+        demo_base = "https://moodle.example.edu"
+        return [
+            CourseModule(
+                id=course_id * 100 + 1,
+                name="Лабораторная работа №1",
+                modname="assign",
+                section="Раздел 1. Введение",
+                url=f"{demo_base}/mod/assign/view.php?id={course_id * 100 + 1}",
+            ),
+            CourseModule(
+                id=course_id * 100 + 2,
+                name="Конспект лекций (PDF)",
+                modname="resource",
+                section="Раздел 1. Введение",
+                url=f"{demo_base}/mod/resource/view.php?id={course_id * 100 + 2}",
+            ),
+            CourseModule(
+                id=course_id * 100 + 3,
+                name="Тест по модулю 1",
+                modname="quiz",
+                section="Раздел 2. Практика",
+                url=f"{demo_base}/mod/quiz/view.php?id={course_id * 100 + 3}",
+            ),
+            CourseModule(
+                id=course_id * 100 + 4,
+                name="Отчёт по проекту",
+                modname="assign",
+                section="Раздел 2. Практика",
+                url=f"{demo_base}/mod/assign/view.php?id={course_id * 100 + 4}",
+            ),
+        ]
 
     async def send_to_user(self, user_id: int, text: str) -> int:  # noqa: D102
         await asyncio.sleep(random.uniform(0.1, 0.3))

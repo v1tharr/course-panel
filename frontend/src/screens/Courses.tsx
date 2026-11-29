@@ -1,7 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, BookOpen, ExternalLink, LogOut, Plus, RefreshCw, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  BookOpen,
+  CheckSquare,
+  ExternalLink,
+  FileText,
+  FolderOpen,
+  Link2,
+  ListChecks,
+  LogOut,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react";
 import { api, ApiError } from "../api";
-import type { Course } from "../api";
+import type { Course, CourseModule } from "../api";
 import { Empty, ErrorBox, Glass, Sheet, Spinner } from "../components";
 import { haptic, openExternal } from "../tg";
 
@@ -10,10 +25,27 @@ type Props = {
   onAuthLost: () => void;
 };
 
+const TASK_MODS = new Set(["assign", "quiz", "workshop", "lti", "choice", "feedback"]);
+
+function ModIcon({ modname }: { modname: string }) {
+  if (modname === "assign") return <FileText size={16} strokeWidth={1.8} />;
+  if (modname === "quiz") return <CheckSquare size={16} strokeWidth={1.8} />;
+  if (modname === "forum") return <MessageSquare size={16} strokeWidth={1.8} />;
+  if (modname === "url") return <Link2 size={16} strokeWidth={1.8} />;
+  return <FolderOpen size={16} strokeWidth={1.8} />;
+}
+
 export function Courses({ onBack, onAuthLost }: Props) {
   const [items, setItems] = useState<Course[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Ленивый просмотр заданий и материалов выбранного курса
+  const [selected, setSelected] = useState<Course | null>(null);
+  const [modules, setModules] = useState<CourseModule[] | null>(null);
+  const [modErr, setModErr] = useState<string | null>(null);
+  const [modRefreshing, setModRefreshing] = useState(false);
+  const [modFilter, setModFilter] = useState<"tasks" | "all">("tasks");
 
   // Поиск по каталогу курсов Moodle
   const [query, setQuery] = useState("");
@@ -47,6 +79,30 @@ export function Courses({ onBack, onAuthLost }: Props) {
   }, [onAuthLost]);
 
   useEffect(() => { void load(); }, [load]);
+
+  const loadContents = useCallback(async (courseId: number, forceRefresh = false) => {
+    setModErr(null);
+    if (forceRefresh) setModRefreshing(true);
+    else setModules(null);
+    try {
+      const r = await api.courseContents(courseId, forceRefresh);
+      setModules(r.items);
+      if (!forceRefresh) {
+        const hasTasks = r.items.some((m) => TASK_MODS.has(m.modname));
+        setModFilter(hasTasks ? "tasks" : "all");
+      }
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "auth_expired") return onAuthLost();
+      setModErr(e instanceof ApiError ? e.message : "Не удалось загрузить содержимое курса");
+    } finally {
+      setModRefreshing(false);
+    }
+  }, [onAuthLost]);
+
+  const openContents = (course: Course) => {
+    setSelected(course);
+    void loadContents(course.id, false);
+  };
 
   useEffect(() => {
     const q = query.trim();
@@ -141,6 +197,114 @@ export function Courses({ onBack, onAuthLost }: Props) {
       setBusyId(null);
     }
   };
+
+  const groupedModules = useMemo(() => {
+    if (!modules) return [];
+    const filtered = modFilter === "tasks"
+      ? modules.filter((m) => TASK_MODS.has(m.modname))
+      : modules;
+    const map = new Map<string, CourseModule[]>();
+    for (const m of filtered) {
+      const sec = m.section || "Материалы курса";
+      const arr = map.get(sec);
+      if (arr) arr.push(m);
+      else map.set(sec, [m]);
+    }
+    return Array.from(map.entries());
+  }, [modules, modFilter]);
+
+  if (selected) {
+    const taskCount = modules ? modules.filter((m) => TASK_MODS.has(m.modname)).length : 0;
+    return (
+      <div className="page pad-top">
+        <div className="sub-head">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => { setSelected(null); setModules(null); setModErr(null); }}
+            aria-label="Назад к курсам"
+          >
+            <ArrowLeft size={20} strokeWidth={1.8} />
+          </button>
+          <h2 className="grow ellipsis">{selected.fullname}</h2>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => void loadContents(selected.id, true)}
+            disabled={modRefreshing}
+            aria-label="Обновить"
+          >
+            <RefreshCw size={18} strokeWidth={1.8} className={modRefreshing ? "spin" : undefined} />
+          </button>
+        </div>
+
+        <div className="row between gap-8 wrap">
+          <div className="seg-tabs glass">
+            <button
+              type="button"
+              className={`seg-tab${modFilter === "tasks" ? " active" : ""}`}
+              onClick={() => setModFilter("tasks")}
+            >
+              Задания и тесты{modules ? ` (${taskCount})` : ""}
+            </button>
+            <button
+              type="button"
+              className={`seg-tab${modFilter === "all" ? " active" : ""}`}
+              onClick={() => setModFilter("all")}
+            >
+              Все{modules ? ` (${modules.length})` : ""}
+            </button>
+          </div>
+          {selected.url && (
+            <button
+              type="button"
+              className="btn btn-ghost small-btn course-btn"
+              onClick={() => openExternal(selected.url)}
+            >
+              <ExternalLink size={14} strokeWidth={1.8} />
+              <span>В Moodle</span>
+            </button>
+          )}
+        </div>
+
+        {modErr && <ErrorBox message={modErr} onRetry={() => void loadContents(selected.id, true)} />}
+        {!modErr && modules === null && <Spinner label="Загружаю задания и материалы…" />}
+        {!modErr && modules !== null && groupedModules.length === 0 && (
+          <Empty
+            icon={<ListChecks size={34} strokeWidth={1.4} />}
+            title={modFilter === "tasks" ? "Заданий и тестов не найдено" : "Материалов пока нет"}
+            text={modFilter === "tasks" && modules.length > 0 ? "Переключитесь на вкладку «Все», чтобы увидеть остальные материалы." : "Откройте курс в браузере в Moodle."}
+          />
+        )}
+
+        {groupedModules.length > 0 && (
+          <div className="stack gap-12">
+            {groupedModules.map(([secName, list]) => (
+              <div key={secName} className="stack gap-6">
+                <div className="muted tiny strong section-label">{secName}</div>
+                <Glass className="grades-card">
+                  <div className="mod-list">
+                    {list.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className="mod-row"
+                        onClick={() => openExternal(m.url)}
+                      >
+                        <span className="mod-icon"><ModIcon modname={m.modname} /></span>
+                        <span className="mod-name grow">{m.name}</span>
+                        <ExternalLink size={14} strokeWidth={1.8} className="grades-ext" />
+                      </button>
+                    ))}
+                  </div>
+                </Glass>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const showSearch = query.trim().length >= 2;
 
@@ -251,8 +415,8 @@ export function Courses({ onBack, onAuthLost }: Props) {
                   className="course-top tap"
                   role="button"
                   tabIndex={0}
-                  onClick={() => openExternal(c.url)}
-                  onKeyDown={(e) => e.key === "Enter" && openExternal(c.url)}
+                  onClick={() => openContents(c)}
+                  onKeyDown={(e) => e.key === "Enter" && openContents(c)}
                 >
                   <div className="grow col gap-6">
                     <div className="strong course-title">{c.fullname}</div>
@@ -275,6 +439,14 @@ export function Courses({ onBack, onAuthLost }: Props) {
                   </div>
                 </div>
                 <div className="course-actions">
+                  <button
+                    type="button"
+                    className="btn btn-ghost small-btn course-btn"
+                    onClick={() => openContents(c)}
+                  >
+                    <ListChecks size={14} strokeWidth={1.8} />
+                    <span>Задания</span>
+                  </button>
                   {c.url && (
                     <button
                       type="button"
@@ -282,7 +454,7 @@ export function Courses({ onBack, onAuthLost }: Props) {
                       onClick={() => openExternal(c.url)}
                     >
                       <ExternalLink size={14} strokeWidth={1.8} />
-                      <span>Открыть в Moodle</span>
+                      <span>В Moodle</span>
                     </button>
                   )}
                   <button

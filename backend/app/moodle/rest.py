@@ -20,7 +20,17 @@ from app.moodle.errors import (
     ServerUnreachable,
     UnknownResult,
 )
-from app.moodle.models import Conversation, Course, CourseGrade, Member, Message, Notification, SiteInfo
+from app.moodle.models import (
+    Conversation,
+    Course,
+    CourseGrade,
+    CourseModule,
+    GradeItem,
+    Member,
+    Message,
+    Notification,
+    SiteInfo,
+)
 
 log = logging.getLogger("app.moodle.rest")
 
@@ -841,6 +851,98 @@ class MoodleRestClient(MoodleClient):
                     grade_url=f"{self.base_url}/grade/report/user/index.php?id={cid}",
                 )
             )
+        return out
+
+    async def course_grade_items(self, course_id: int) -> list[GradeItem]:
+        """Оцениваемые элементы внутри курса (gradereport_user_get_grade_items)."""
+        if not self.user_id:
+            await self.site_info()
+        data = await self._call(
+            "gradereport_user_get_grade_items",
+            courseid=course_id,
+            userid=self.user_id,
+        )
+        usergrades = data.get("usergrades") if isinstance(data, dict) else []
+        raw_items: list[dict[str, Any]] = []
+        if isinstance(usergrades, list):
+            for entry in usergrades:
+                if isinstance(entry, dict) and isinstance(entry.get("gradeitems"), list):
+                    raw_items.extend(i for i in entry["gradeitems"] if isinstance(i, dict))
+
+        out: list[GradeItem] = []
+        for idx, item in enumerate(raw_items, start=1):
+            item_type = str(item.get("itemtype") or "")
+            name = plain_text(str(item.get("itemname") or ""))
+            if not name:
+                if item_type == "course":
+                    name = "Итого по курсу"
+                else:
+                    continue
+            module = str(item.get("itemmodule") or "").strip()
+            cmid = int(item.get("cmid") or 0)
+            url = f"{self.base_url}/mod/{module}/view.php?id={cmid}" if module and cmid > 0 else ""
+
+            grade_str = plain_text(str(item.get("gradeformatted") or "")) or "-"
+            raw_max = item.get("grademax")
+            if isinstance(raw_max, (int, float)):
+                grade_max = str(int(raw_max)) if float(raw_max).is_integer() else f"{raw_max:.2f}".rstrip("0").rstrip(".")
+            else:
+                grade_max = ""
+            pct = plain_text(str(item.get("percentageformatted") or ""))
+            if pct == "-":
+                pct = ""
+            feedback = plain_text(str(item.get("feedback") or ""))
+            out.append(
+                GradeItem(
+                    id=int(item.get("id") or idx),
+                    name=name,
+                    item_type=item_type,
+                    module=module,
+                    grade=grade_str,
+                    grade_max=grade_max,
+                    percentage=pct,
+                    feedback=feedback,
+                    url=url,
+                )
+            )
+        return out
+
+    async def course_contents(self, course_id: int) -> list[CourseModule]:
+        """Разделы и модули курса (core_course_get_contents), только названия и ссылки."""
+        data = await self._call("core_course_get_contents", courseid=course_id)
+        sections = data if isinstance(data, list) else []
+        out: list[CourseModule] = []
+        for sec in sections:
+            if not isinstance(sec, dict):
+                continue
+            sec_name = plain_text(str(sec.get("name") or ""))
+            modules = sec.get("modules")
+            if not isinstance(modules, list):
+                continue
+            for mod in modules:
+                if not isinstance(mod, dict):
+                    continue
+                modname = str(mod.get("modname") or "").strip().lower()
+                if not modname or modname == "label":
+                    continue
+                if mod.get("uservisible") is False:
+                    continue
+                mid = int(mod.get("id") or 0)
+                name = plain_text(str(mod.get("name") or ""))
+                if not mid or not name:
+                    continue
+                url = str(mod.get("url") or "").strip()
+                if not url:
+                    url = f"{self.base_url}/mod/{modname}/view.php?id={mid}"
+                out.append(
+                    CourseModule(
+                        id=mid,
+                        name=name,
+                        modname=modname,
+                        section=sec_name,
+                        url=url,
+                    )
+                )
         return out
 
     async def send_to_user(self, user_id: int, text: str) -> int:
