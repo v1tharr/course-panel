@@ -42,9 +42,18 @@ export function App() {
   useEffect(() => { void refresh(); }, [refresh]);
 
   useEffect(() => {
-    if (!conn || conn.status !== "active") { setNotifUnread(null); return; }
+    if (!conn || conn.status !== "active") {
+      setUnread(null);
+      setNotifUnread(null);
+      return;
+    }
     let alive = true;
-    api.notifications().then((r) => { if (alive) setNotifUnread(r.unread); }).catch(() => {});
+    api.conversations(0, 30)
+      .then((r) => { if (alive) setUnread(r.unread_total); })
+      .catch(() => { if (alive) setUnread(0); });
+    api.notifications()
+      .then((r) => { if (alive) setNotifUnread(r.unread); })
+      .catch(() => {});
     return () => { alive = false; };
   }, [conn]);
 

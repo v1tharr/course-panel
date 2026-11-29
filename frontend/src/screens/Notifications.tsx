@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TouchEvent } from "react";
-import { ArrowLeft, Bell, ExternalLink, X } from "lucide-react";
+import { ArrowLeft, Bell, ExternalLink, RefreshCw, X } from "lucide-react";
 import { api, ApiError, fmtTime } from "../api";
 import type { Notification } from "../api";
 import { Empty, ErrorBox, Glass, Spinner } from "../components";
@@ -195,6 +195,15 @@ export function Notifications({ tz, onBack, onAuthLost, onUnread }: Props) {
           disabled={!hasUnread}
         >
           Прочитать все
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => void load()}
+          disabled={loading}
+          aria-label="Обновить"
+        >
+          <RefreshCw size={18} strokeWidth={1.8} className={loading ? "spin" : undefined} />
         </button>
       </div>
 

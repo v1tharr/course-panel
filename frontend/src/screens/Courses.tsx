@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, BookOpen, ExternalLink, LogOut, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, BookOpen, ExternalLink, LogOut, Plus, RefreshCw, Search, X } from "lucide-react";
 import { api, ApiError } from "../api";
 import type { Course } from "../api";
 import { Empty, ErrorBox, Glass, Sheet, Spinner } from "../components";
@@ -13,6 +13,7 @@ type Props = {
 export function Courses({ onBack, onAuthLost }: Props) {
   const [items, setItems] = useState<Course[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Поиск по каталогу курсов Moodle
   const [query, setQuery] = useState("");
@@ -30,15 +31,18 @@ export function Courses({ onBack, onAuthLost }: Props) {
   const [leaveTarget, setLeaveTarget] = useState<Course | null>(null);
   const [leaveErr, setLeaveErr] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     setErr(null);
-    setItems(null);
+    if (silent) setRefreshing(true);
+    else setItems(null);
     try {
       const r = await api.courses();
       setItems(r.items);
     } catch (e) {
       if (e instanceof ApiError && e.code === "auth_expired") return onAuthLost();
       setErr(e instanceof ApiError ? e.message : "Не удалось загрузить курсы");
+    } finally {
+      setRefreshing(false);
     }
   }, [onAuthLost]);
 
@@ -147,6 +151,15 @@ export function Courses({ onBack, onAuthLost }: Props) {
           <ArrowLeft size={20} strokeWidth={1.8} />
         </button>
         <h2 className="grow ellipsis">Мои курсы</h2>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => void load(true)}
+          disabled={refreshing}
+          aria-label="Обновить"
+        >
+          <RefreshCw size={18} strokeWidth={1.8} className={refreshing ? "spin" : undefined} />
+        </button>
       </div>
 
       <div className="search-field glass">

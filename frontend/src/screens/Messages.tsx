@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, fmtLastAccess, fmtTime } from "../api";
 import type { Conversation, MemberInfo } from "../api";
 import { Empty, ErrorBox, Sheet, Spinner } from "../components";
-import { Clock, MessageCircle, Search, X } from "lucide-react";
+import { Clock, MessageCircle, RefreshCw, Search, X } from "lucide-react";
 import { haptic } from "../tg";
 
 type Props = {
@@ -17,6 +17,7 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
   const [more, setMore] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Поиск новых собеседников: запрос уходит через 350 мс после последнего символа.
   const [query, setQuery] = useState("");
@@ -32,14 +33,18 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
   const [sending, setSending] = useState(false);
   const [sheetErr, setSheetErr] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setErr(null); setItems(null);
+  const load = useCallback(async (silent = false) => {
+    setErr(null);
+    if (silent) setRefreshing(true);
+    else setItems(null);
     try {
       const r = await api.conversations(0, 30);
       setItems(r.items); setMore(r.has_more); onUnread(r.unread_total);
     } catch (e) {
       if (e instanceof ApiError && e.code === "auth_expired") return onAuthLost();
       setErr(e instanceof ApiError ? e.message : "Не удалось загрузить диалоги");
+    } finally {
+      setRefreshing(false);
     }
   }, [onAuthLost, onUnread]);
 
@@ -110,7 +115,18 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
 
   return (
     <div className="page pad-top">
-      <h2 className="page-title">Сообщения</h2>
+      <div className="sub-head">
+        <h2 className="grow">Сообщения</h2>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => void load(true)}
+          disabled={refreshing}
+          aria-label="Обновить"
+        >
+          <RefreshCw size={18} strokeWidth={1.8} className={refreshing ? "spin" : undefined} />
+        </button>
+      </div>
 
       <div className="search-field glass">
         <Search size={17} strokeWidth={1.8} className="search-icon" />

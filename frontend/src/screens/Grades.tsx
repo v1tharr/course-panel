@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Award, ExternalLink } from "lucide-react";
+import { ArrowLeft, Award, ExternalLink, RefreshCw } from "lucide-react";
 import { api, ApiError } from "../api";
 import type { CourseGrade } from "../api";
 import { Empty, ErrorBox, Glass, Spinner } from "../components";
@@ -13,16 +13,20 @@ type Props = {
 export function Grades({ onBack, onAuthLost }: Props) {
   const [items, setItems] = useState<CourseGrade[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     setErr(null);
-    setItems(null);
+    if (silent) setRefreshing(true);
+    else setItems(null);
     try {
       const r = await api.grades();
       setItems(r.items);
     } catch (e) {
       if (e instanceof ApiError && e.code === "auth_expired") return onAuthLost();
       setErr(e instanceof ApiError ? e.message : "Не удалось загрузить оценки");
+    } finally {
+      setRefreshing(false);
     }
   }, [onAuthLost]);
 
@@ -35,6 +39,15 @@ export function Grades({ onBack, onAuthLost }: Props) {
           <ArrowLeft size={20} strokeWidth={1.8} />
         </button>
         <h2 className="grow ellipsis">Оценки</h2>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => void load(true)}
+          disabled={refreshing}
+          aria-label="Обновить"
+        >
+          <RefreshCw size={18} strokeWidth={1.8} className={refreshing ? "spin" : undefined} />
+        </button>
       </div>
 
       {err && <ErrorBox message={err} onRetry={load} />}

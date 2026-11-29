@@ -161,6 +161,58 @@ async def test_migration_adds_columns_to_old_database(tmp_path):
     await db.init(path)
     try:
         c = await db.get_connection(9)
-        assert c["notify_new"] == 0 and c["notify_failures"] == 1 and c["notify_state"] is None
+        assert (
+            c["notify_new"] == 0
+            and c["notify_failures"] == 1
+            and c["notify_state"] is None
+            and c["notify_moodle"] == 0
+            and c["notify_moodle_last_id"] is None
+        )
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_notifier_moodle_notifications_baseline_and_push(database):
+    from app.moodle.mock import MockMoodleClient
+    from app.moodle.models import Notification
+
+    sent: list[tuple[int, str]] = []
+
+    async def fake_send(tg, text):
+        sent.append((tg, text))
+
+    notifier.set_sender(fake_send)
+    conn = await db.upsert_connection(777, "mock://demo", "x", 1, "u", "U", "S", "UTC")
+    await db.set_settings(conn["id"], notify_moodle=True)
+
+    async def tick():
+        c = await db.get_connection_by_id(conn["id"])
+        await notifier._check(c)
+
+    # первый опрос — точка отсчёта, старые не шлём
+    await tick()
+    assert sent == []
+
+    # приходит новое непрочитанное уведомление
+    mock = MockMoodleClient(key="tg777")
+    next_id = max(n.id for n in mock.notifs) + 1
+    mock.notifs.append(
+        Notification(
+            id=next_id,
+            subject="Срок сдачи Задание 3: воскресенье, 29 ноября",
+            message="Длинный текст уведомления, который не должен попасть в чат бота",
+            time_created=int(time.time()),
+            read=False,
+        )
+    )
+    mock._persist()
+
+    await tick()
+    assert len(sent) == 1 and sent[0][0] == 777
+    assert "Срок сдачи Задание 3" in sent[0][1]
+    assert "Длинный текст" not in sent[0][1]
+
+    # повторный опрос без новых уведомлений — тишина
+    await tick()
+    assert len(sent) == 1

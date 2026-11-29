@@ -42,28 +42,57 @@ def decide(prev: dict[str, int] | None, current: dict[str, int], mine_last: set[
     return len(fresh_ids(prev, current, mine_last)), current
 
 
+def _short_subject(subject: str, limit: int = 100) -> str:
+    clean = " ".join((subject or "").split())
+    if len(clean) <= limit:
+        return clean
+    return clean[: limit - 1].rstrip() + "…"
+
+
 async def _check(conn: dict) -> None:
     client = None
     try:
         client = client_for(conn)
-        items, _ = await client.list_conversations(offset=0, limit=50)
-        current = {str(c.id): c.last_message_id for c in items if c.last_message_id}
-        # без непрочитанных = уже прочитано или последнее написали мы: уведомлять не о чем
-        mine_last = {str(c.id) for c in items if c.unread == 0}
-        prev = json.loads(conn["notify_state"]) if conn.get("notify_state") else None
-        ids = fresh_ids(prev, current, mine_last)
-        state = current
-        await db.set_notify_state(conn["id"], json.dumps(state))
-        if ids and _send is not None:
-            # имя берём из свежего списка диалогов и только для текста в Telegram
-            names = {str(c.id): c.name for c in items}
-            if len(ids) == 1:
-                who = names.get(ids[0]) or "собеседник"
-                text = f"💬 Новое сообщение от {who}."
+        if conn.get("notify_new"):
+            items, _ = await client.list_conversations(offset=0, limit=50)
+            current = {str(c.id): c.last_message_id for c in items if c.last_message_id}
+            # без непрочитанных = уже прочитано или последнее написали мы: уведомлять не о чем
+            mine_last = {str(c.id) for c in items if c.unread == 0}
+            prev = json.loads(conn["notify_state"]) if conn.get("notify_state") else None
+            ids = fresh_ids(prev, current, mine_last)
+            state = current
+            await db.set_notify_state(conn["id"], json.dumps(state))
+            if ids and _send is not None:
+                # имя берём из свежего списка диалогов и только для текста в Telegram
+                names = {str(c.id): c.name for c in items}
+                if len(ids) == 1:
+                    who = names.get(ids[0]) or "собеседник"
+                    text = f"💬 Новое сообщение от {who}."
+                else:
+                    who = ", ".join(names.get(i, "собеседник") for i in ids[:3])
+                    text = f"💬 Новые сообщения: {who}."
+                await _send(conn["telegram_id"], text)
+
+        if conn.get("notify_moodle"):
+            notifs = await client.list_notifications(limit=30, offset=0)
+            hidden = await db.hidden_notification_ids(conn["id"])
+            visible = [n for n in notifs if n.id not in hidden]
+            max_id = max((n.id for n in visible), default=0)
+            prev_id = conn.get("notify_moodle_last_id")
+            if prev_id is None:
+                # первый опрос: только запоминаем точку отсчёта, старые не шлём
+                await db.set_notify_moodle_last_id(conn["id"], max_id)
             else:
-                who = ", ".join(names.get(i, "собеседник") for i in ids[:3])
-                text = f"💬 Новые сообщения: {who}."
-            await _send(conn["telegram_id"], text)
+                fresh = [n for n in visible if n.id > prev_id and not n.read]
+                if max_id > prev_id:
+                    await db.set_notify_moodle_last_id(conn["id"], max_id)
+                if fresh and _send is not None:
+                    if len(fresh) == 1:
+                        subj = _short_subject(fresh[0].subject)
+                        text = f"🔔 Новое уведомление: {subj}" if subj else "🔔 Новое уведомление в Moodle."
+                    else:
+                        text = f"🔔 Новых уведомлений в Moodle: {len(fresh)}."
+                    await _send(conn["telegram_id"], text)
     except AuthExpired:
         await db.set_connection_status(conn["id"], "expired")
     except MoodleError as exc:

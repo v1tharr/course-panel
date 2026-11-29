@@ -9,7 +9,7 @@ export function Profile({ conn, onChange, onReconnect }: { conn: Connection; onC
   const [confirm, setConfirm] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const toggle = async (body: { notify_new?: boolean; notify_failures?: boolean }) => {
+  const toggle = async (body: { notify_new?: boolean; notify_failures?: boolean; notify_moodle?: boolean }) => {
     try { await api.setSettings(body); onChange(); } catch (e) { setErr(e instanceof ApiError ? e.message : "Не удалось сохранить"); }
   };
 
@@ -43,9 +43,15 @@ export function Profile({ conn, onChange, onReconnect }: { conn: Connection; onC
         <div className="strong">Уведомления в боте</div>
         <Toggle
           label="Новые сообщения"
-          hint="Одна фраза «новое сообщение», без имени и текста. Проверка раз в несколько минут."
+          hint="Одна фраза «новое сообщение», без текста. Проверка раз в несколько минут."
           on={conn.notify_new}
           onChange={(v) => toggle({ notify_new: v })}
+        />
+        <Toggle
+          label="Новые уведомления Moodle"
+          hint="Кратко о новых событиях, оценках и сроках сдачи в чат бота."
+          on={conn.notify_moodle}
+          onChange={(v) => toggle({ notify_moodle: v })}
         />
         <Toggle
           label="Сбои отложенной отправки"

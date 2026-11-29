@@ -3,7 +3,7 @@ import { initData } from "./tg";
 export type Connection = {
   base_url: string; demo: boolean; site_name: string;
   fullname: string; username: string; status: string; timezone: string;
-  notify_new: boolean; notify_failures: boolean;
+  notify_new: boolean; notify_failures: boolean; notify_moodle: boolean;
 };
 export type Conversation = {
   id: number; name: string; last_message: string; last_time: number;
@@ -77,7 +77,7 @@ export const api = {
   connect: (body: { base_url?: string; username?: string; password?: string; timezone?: string; demo?: boolean }) =>
     call<{ connection: Connection; warning?: string }>("/moodle/connect", { method: "POST", body: JSON.stringify(body) }),
   disconnect: () => call<{ ok: boolean }>("/moodle/disconnect", { method: "POST" }),
-  setSettings: (body: { notify_new?: boolean; notify_failures?: boolean }) =>
+  setSettings: (body: { notify_new?: boolean; notify_failures?: boolean; notify_moodle?: boolean }) =>
     call<{ connection: Connection }>("/profile/settings", { method: "POST", body: JSON.stringify(body) }),
   setTimezone: (timezone: string) => call<{ timezone: string }>("/profile/timezone", { method: "POST", body: JSON.stringify({ timezone }) }),
   conversations: (offset = 0, limit = 30) =>

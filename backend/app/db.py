@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS connections (
     notify_new      INTEGER NOT NULL DEFAULT 0,
     notify_failures INTEGER NOT NULL DEFAULT 1,
     notify_state    TEXT,
+    notify_moodle   INTEGER NOT NULL DEFAULT 0,
+    notify_moodle_last_id INTEGER,
     created_at      INTEGER NOT NULL,
     updated_at      INTEGER NOT NULL
 );
@@ -79,6 +81,8 @@ _ADDED_COLUMNS = [
     ("connections", "notify_new", "INTEGER NOT NULL DEFAULT 0"),
     ("connections", "notify_failures", "INTEGER NOT NULL DEFAULT 1"),
     ("connections", "notify_state", "TEXT"),
+    ("connections", "notify_moodle", "INTEGER NOT NULL DEFAULT 0"),
+    ("connections", "notify_moodle_last_id", "INTEGER"),
 ]
 
 
@@ -158,6 +162,7 @@ async def upsert_connection(
         await run(
             """UPDATE connections SET base_url=?, token_enc=?, moodle_user_id=?, username=?,
                fullname=?, site_name=?, status='active', updated_at=?, notify_state=NULL,
+               notify_moodle_last_id=NULL,
                timezone=COALESCE(?, timezone) WHERE id=?""",
             (base_url, token_enc, moodle_user_id, username, fullname, site_name, ts, timezone, existing["id"]),
         )
@@ -181,7 +186,12 @@ async def set_timezone(connection_id: int, tz: str) -> None:
     await run("UPDATE connections SET timezone=?, updated_at=? WHERE id=?", (tz, now(), connection_id))
 
 
-async def set_settings(connection_id: int, notify_new: bool | None, notify_failures: bool | None) -> None:
+async def set_settings(
+    connection_id: int,
+    notify_new: bool | None = None,
+    notify_failures: bool | None = None,
+    notify_moodle: bool | None = None,
+) -> None:
     sets, params = ["updated_at=?"], [now()]
     if notify_new is not None:
         sets.append("notify_new=?")
@@ -190,16 +200,24 @@ async def set_settings(connection_id: int, notify_new: bool | None, notify_failu
     if notify_failures is not None:
         sets.append("notify_failures=?")
         params.append(1 if notify_failures else 0)
+    if notify_moodle is not None:
+        sets.append("notify_moodle=?")
+        params.append(1 if notify_moodle else 0)
+        sets.append("notify_moodle_last_id=NULL")  # при включении начинаем с чистой «точки отсчёта»
     params.append(connection_id)
     await run(f"UPDATE connections SET {', '.join(sets)} WHERE id=?", params)
 
 
 async def list_notify_connections() -> list[dict[str, Any]]:
-    return await many("SELECT * FROM connections WHERE status='active' AND notify_new=1")
+    return await many("SELECT * FROM connections WHERE status='active' AND (notify_new=1 OR notify_moodle=1)")
 
 
 async def set_notify_state(connection_id: int, state: str | None) -> None:
     await run("UPDATE connections SET notify_state=? WHERE id=?", (state, connection_id))
+
+
+async def set_notify_moodle_last_id(connection_id: int, last_id: int | None) -> None:
+    await run("UPDATE connections SET notify_moodle_last_id=? WHERE id=?", (last_id, connection_id))
 
 
 async def delete_connection(telegram_id: int) -> None:
