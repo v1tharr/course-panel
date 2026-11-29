@@ -22,6 +22,11 @@ export type MemberInfo = {
   id: number; fullname: string; is_online: boolean;
   show_online_status: boolean; last_access: number;
 };
+export type Notification = {
+  id: number; subject: string; message: string;
+  time_created: number; read: boolean;
+  context_url: string; context_name: string; component: string;
+};
 
 export class ApiError extends Error {
   code: string;
@@ -86,6 +91,11 @@ export const api = {
   cancelScheduled: (id: number) => call<{ ok: boolean }>(`/scheduled/${id}`, { method: "DELETE" }),
   retryScheduled: (id: number) => call<{ item: Scheduled }>(`/scheduled/${id}/retry`, { method: "POST", body: "{}" }),
   resolveScheduled: (id: number) => call<{ ok: boolean }>(`/scheduled/${id}/resolve`, { method: "POST" }),
+  notifications: (limit = 30, offset = 0) =>
+    call<{ items: Notification[]; unread: number }>(`/notifications?limit=${limit}&offset=${offset}`),
+  readNotification: (id: number) => call<{ ok: boolean }>(`/notifications/${id}/read`, { method: "POST" }),
+  readAllNotifications: () => call<{ ok: boolean }>("/notifications/read-all", { method: "POST" }),
+  hideNotification: (id: number) => call<{ ok: boolean }>(`/notifications/${id}`, { method: "DELETE" }),
 };
 
 export function fmtTime(epoch: number, tz: string, withDate = false): string {

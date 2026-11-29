@@ -8,10 +8,11 @@ import { Chat } from "./screens/Chat";
 import { Connect } from "./screens/Connect";
 import { Home } from "./screens/Home";
 import { Messages } from "./screens/Messages";
+import { Notifications } from "./screens/Notifications";
 import { Profile } from "./screens/Profile";
 import { inTelegram, tg } from "./tg";
 
-type Tab = "home" | "messages" | "profile";
+type Tab = "home" | "messages" | "profile" | "notifications";
 type Boot = { dev: boolean; demo: boolean; hosts: string[] };
 
 export function App() {
@@ -21,6 +22,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>("home");
   const [chat, setChat] = useState<Conversation | null>(null);
   const [unread, setUnread] = useState<number | null>(null);
+  const [notifUnread, setNotifUnread] = useState<number | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
 
@@ -37,15 +39,25 @@ export function App() {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
-  // Кнопка «Назад» Telegram закрывает диалог.
+  useEffect(() => {
+    if (!conn || conn.status !== "active") { setNotifUnread(null); return; }
+    let alive = true;
+    api.notifications().then((r) => { if (alive) setNotifUnread(r.unread); }).catch(() => {});
+    return () => { alive = false; };
+  }, [conn]);
+
+  // Кнопка «Назад» Telegram закрывает диалог или экран уведомлений.
   useEffect(() => {
     const b = tg()?.BackButton;
     if (!b) return;
-    const back = () => setChat(null);
-    if (chat) { b.show(); b.onClick(back); }
+    const back = () => {
+      if (chat) setChat(null);
+      else if (tab === "notifications") setTab("home");
+    };
+    if (chat || tab === "notifications") { b.show(); b.onClick(back); }
     else b.hide();
     return () => { b.offClick(back); };
-  }, [chat]);
+  }, [chat, tab]);
 
   const authLost = useCallback(() => { setChat(null); void refresh(); }, [refresh]);
 
@@ -96,7 +108,23 @@ export function App() {
           </div>
         ) : (
           <>
-            {tab === "home" && <Home conn={conn} unread={unread} onOpenMessages={() => setTab("messages")} />}
+            {tab === "home" && (
+              <Home
+                conn={conn}
+                unread={unread}
+                notifUnread={notifUnread}
+                onOpenMessages={() => setTab("messages")}
+                onOpenNotifications={() => setTab("notifications")}
+              />
+            )}
+            {tab === "notifications" && (
+              <Notifications
+                tz={conn.timezone}
+                onBack={() => setTab("home")}
+                onAuthLost={authLost}
+                onUnread={setNotifUnread}
+              />
+            )}
             {tab === "messages" && <Messages tz={conn.timezone} onOpen={setChat} onAuthLost={authLost} onUnread={setUnread} />}
             {tab === "profile" && <Profile conn={conn} onChange={refresh} onReconnect={() => setReconnecting(true)} />}
           </>

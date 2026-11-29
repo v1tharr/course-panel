@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TouchEvent } from "react";
-import { ArrowLeft, ExternalLink, X } from "lucide-react";
-import { api, ApiError } from "../api";
+import { ArrowLeft, Bell, ExternalLink, X } from "lucide-react";
+import { api, ApiError, fmtTime } from "../api";
 import type { Notification } from "../api";
-import { Glass } from "../components/Glass";
-import { Spinner } from "../components/Spinner";
-import { ErrorBox } from "../components/ErrorBox";
-import { Empty } from "../components/Empty";
-import { fmtTime } from "../utils";
-import { haptic, tg } from "../telegram";
+import { Empty, ErrorBox, Glass, Spinner } from "../components";
+import { haptic, tg } from "../tg";
 
 type Props = {
   tz: string;
@@ -171,53 +167,49 @@ export function Notifications({ tz, onBack, onAuthLost, onUnread }: Props) {
     void markRead(n.id);
   };
 
+  const openExternal = (url: string) => {
+    const w = tg();
+    if (w?.openLink) w.openLink(url);
+    else window.open(url, "_blank", "noopener,noreferrer");
+  };
+
   const list = items ?? [];
   const hasUnread = countUnread(list) > 0;
 
   return (
-    <div className="screen notifications">
-      <div
-        className="notifications-header"
-        style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}
-      >
+    <div className="page pad-top notif-page">
+      <div className="notif-head">
         <button
           type="button"
           className="icon-btn"
           onClick={onBack}
           aria-label="Назад"
-          style={{ background: "none", border: "none", color: "inherit", padding: 4 }}
         >
-          <ArrowLeft size={22} />
+          <ArrowLeft size={20} strokeWidth={1.8} />
         </button>
-        <h1 style={{ flex: 1, margin: 0, fontSize: 20 }}>Уведомления</h1>
+        <h2 className="grow ellipsis">Уведомления</h2>
         <button
           type="button"
-          className="link-btn"
+          className="notif-read-all"
           onClick={() => void markAll()}
           disabled={!hasUnread}
-          style={{
-            background: "none",
-            border: "none",
-            color: "inherit",
-            opacity: hasUnread ? 1 : 0.4,
-            fontSize: 14,
-          }}
         >
           Прочитать все
         </button>
       </div>
 
       {loading && items === null ? (
-        <Spinner />
+        <Spinner label="Загружаю уведомления…" />
       ) : error && items === null ? (
         <ErrorBox message={error} onRetry={() => void load()} />
       ) : list.length === 0 ? (
-        <Empty text="Уведомлений нет" />
+        <Empty
+          icon={<Bell size={34} strokeWidth={1.4} />}
+          title="Уведомлений нет"
+          text="Новые события из Moodle появятся здесь."
+        />
       ) : (
-        <div
-          className="notifications-list"
-          style={{ display: "flex", flexDirection: "column", gap: 10 }}
-        >
+        <div className="notif-list">
           {error && <ErrorBox message={error} onRetry={() => void load()} />}
           {list.map((n) => {
             const expanded = expandedId === n.id;
@@ -225,26 +217,24 @@ export function Notifications({ tz, onBack, onAuthLost, onUnread }: Props) {
             return (
               <Glass
                 key={n.id}
-                className={`notification-card${n.read ? "" : " unread"}`}
+                className={`notif-card${n.read ? "" : " notif-unread"}`}
               >
                 <div
+                  className="notif-body"
                   onClick={() => onCardClick(n)}
                   onTouchStart={(e) => onTouchStart(n.id, e)}
                   onTouchMove={(e) => onTouchMove(n.id, e)}
                   onTouchEnd={() => onTouchEnd(n.id)}
                   onTouchCancel={() => onTouchEnd(n.id)}
                   style={{
-                    position: "relative",
-                    padding: "12px 40px 12px 14px",
-                    transform: `translateX(${offset}px)`,
+                    transform: offset ? `translateX(${offset}px)` : undefined,
                     transition: offset === 0 ? "transform 0.2s ease" : "none",
-                    opacity: 1 - Math.min(Math.abs(offset) / 300, 0.4),
-                    touchAction: "pan-y",
-                    cursor: "pointer",
+                    opacity: offset ? 1 - Math.min(Math.abs(offset) / 300, 0.4) : undefined,
                   }}
                 >
                   <button
                     type="button"
+                    className="notif-hide"
                     aria-label="Скрыть"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -253,90 +243,40 @@ export function Notifications({ tz, onBack, onAuthLost, onUnread }: Props) {
                     onTouchStart={(e) => e.stopPropagation()}
                     onTouchMove={(e) => e.stopPropagation()}
                     onTouchEnd={(e) => e.stopPropagation()}
-                    style={{
-                      position: "absolute",
-                      top: 8,
-                      right: 8,
-                      background: "none",
-                      border: "none",
-                      color: "inherit",
-                      opacity: 0.6,
-                      padding: 4,
-                    }}
                   >
-                    <X size={16} />
+                    <X size={16} strokeWidth={1.8} />
                   </button>
 
-                  <div
-                    className="notification-subject"
-                    style={{ fontWeight: n.read ? 500 : 700, marginBottom: 4 }}
-                  >
-                    {!n.read && (
-                      <span
-                        aria-hidden="true"
-                        style={{
-                          display: "inline-block",
-                          width: 8,
-                          height: 8,
-                          borderRadius: "50%",
-                          background: "#4ea1ff",
-                          marginRight: 8,
-                        }}
-                      />
-                    )}
-                    {n.subject}
+                  <div className="notif-subject">
+                    {!n.read && <span className="notif-dot" aria-hidden="true" />}
+                    <span>{n.subject || "Уведомление"}</span>
                   </div>
 
-                  <div
-                    className="notification-message"
-                    style={{
-                      fontSize: 14,
-                      opacity: 0.85,
-                      whiteSpace: expanded ? "pre-wrap" : "normal",
-                      overflow: "hidden",
-                      display: expanded ? "block" : "-webkit-box",
-                      WebkitLineClamp: expanded ? undefined : 2,
-                      WebkitBoxOrient: "vertical",
-                    }}
-                  >
-                    {n.message}
-                  </div>
+                  {n.message && (
+                    <div className={`notif-message${expanded ? " notif-expanded" : ""}`}>
+                      {n.message}
+                    </div>
+                  )}
 
-                  <div
-                    className="notification-meta"
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      fontSize: 12,
-                      opacity: 0.6,
-                      marginTop: 8,
-                    }}
-                  >
-                    <span>{n.context_name}</span>
+                  <div className="notif-meta">
+                    <span className="ellipsis">{n.context_name}</span>
                     <span>{fmtTime(n.time_created, tz)}</span>
                   </div>
 
                   {expanded && n.context_url && (
                     <button
                       type="button"
-                      className="btn"
+                      className="btn btn-ghost small-btn notif-link"
                       onClick={(e) => {
                         e.stopPropagation();
-                        tg().openLink(n.context_url as string);
+                        openExternal(n.context_url);
                       }}
                       onTouchStart={(e) => e.stopPropagation()}
                       onTouchMove={(e) => e.stopPropagation()}
                       onTouchEnd={(e) => e.stopPropagation()}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 6,
-                        marginTop: 10,
-                      }}
                     >
-                      <ExternalLink size={16} />
-                      Перейти на сайт Moodle
+                      <ExternalLink size={15} strokeWidth={1.8} />
+                      <span>Перейти на сайт Moodle</span>
                     </button>
                   )}
                 </div>
