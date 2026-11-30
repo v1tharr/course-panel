@@ -298,10 +298,12 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--muted) 
 .composer textarea:focus { box-shadow: none; border-color: transparent; }
 .send-btn {
   width: 40px; height: 40px; flex: none; border-radius: 14px; color: #fff; font-size: 18px;
+  display: grid; place-items: center; padding: 0;
   background: linear-gradient(160deg, #5b8dff, #3565e0);
   box-shadow: 0 6px 18px rgba(53, 101, 224, .35);
   transition: opacity .15s, transform .15s;
 }
+.send-btn svg { transform: translate(-1px, 1px); }
 .send-btn:disabled { opacity: .4; box-shadow: none; }
 .send-btn:active { transform: scale(.94); }
 
