@@ -1,13 +1,29 @@
 import { useState } from "react";
 import { api, ApiError, tzLabel } from "../api";
-import type { Connection } from "../api";
+import type { Connection, ModuleId } from "../api";
 import { Glass } from "../components";
 
 const ZONES = ["Asia/Tomsk", "Europe/Moscow", "Asia/Yekaterinburg", "Asia/Novosibirsk", "Asia/Krasnoyarsk", "Asia/Irkutsk", "Asia/Vladivostok", "UTC"];
 
-export function Profile({ conn, onChange, onReconnect }: { conn: Connection; onChange: () => void; onReconnect: () => void }) {
+const MODULE_META: { id: ModuleId; label: string; hint: string }[] = [
+  { id: "courses", label: "Мои курсы", hint: "Список курсов, задания, поиск и запись." },
+  { id: "grades", label: "Оценки", hint: "Итоговая таблица и оценки по элементам." },
+  { id: "notifications", label: "Уведомления", hint: "Колокольчик с лентой уведомлений Moodle." },
+];
+
+type Props = {
+  conn: Connection;
+  disabledModules: ModuleId[];
+  hiddenModules: ModuleId[];
+  onToggleModule: (id: ModuleId, visible: boolean) => void;
+  onChange: () => void;
+  onReconnect: () => void;
+};
+
+export function Profile({ conn, disabledModules, hiddenModules, onToggleModule, onChange, onReconnect }: Props) {
   const [confirm, setConfirm] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const availableModules = MODULE_META.filter((m) => !disabledModules.includes(m.id));
 
   const toggle = async (body: { notify_new?: boolean; notify_failures?: boolean; notify_moodle?: boolean }) => {
     try { await api.setSettings(body); onChange(); } catch (e) { setErr(e instanceof ApiError ? e.message : "Не удалось сохранить"); }
@@ -60,6 +76,21 @@ export function Profile({ conn, onChange, onReconnect }: { conn: Connection; onC
           onChange={(v) => toggle({ notify_failures: v })}
         />
       </Glass>
+
+      {availableModules.length > 0 && (
+        <Glass className="card stack gap-12">
+          <div className="strong">Разделы на Главной</div>
+          {availableModules.map((m) => (
+            <Toggle
+              key={m.id}
+              label={m.label}
+              hint={m.hint}
+              on={!hiddenModules.includes(m.id)}
+              onChange={(v) => onToggleModule(m.id, v)}
+            />
+          ))}
+        </Glass>
+      )}
 
       {err && <div className="inline-error">{err}</div>}
 

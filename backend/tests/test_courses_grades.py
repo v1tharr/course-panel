@@ -104,3 +104,43 @@ def test_courses_search_enrol_unenrol_and_grades(monkeypatch):
         assert r_mod3.json()["cached"] is False
 
         c.post("/api/moodle/disconnect", headers=headers)
+
+
+def test_disabled_modules_config_and_guard(monkeypatch):
+    import app.api as api_mod
+    from app.config import _module_set
+
+    mods, unknown = _module_set("grades, COURSES; bogus")
+    assert mods == frozenset({"grades", "courses"})
+    assert unknown == ["bogus"]
+
+    cfg_auth = dataclasses.replace(
+        auth.settings,
+        bot_token="123:abc",
+        allowed_telegram_ids=frozenset({602}),
+    )
+    cfg_api = dataclasses.replace(
+        api_mod.settings,
+        disabled_modules=frozenset({"grades", "notifications"}),
+    )
+    monkeypatch.setattr(auth, "settings", cfg_auth)
+    monkeypatch.setattr(api_mod, "settings", cfg_api)
+    headers = {"X-Telegram-Init-Data": make_init_data("123:abc", user_id=602)}
+
+    with TestClient(app) as c:
+        cfg_resp = c.get("/api/config", headers=headers)
+        assert cfg_resp.status_code == 200
+        assert cfg_resp.json()["disabled_modules"] == ["grades", "notifications"]
+
+        assert c.post("/api/moodle/connect", json={"demo": True}, headers=headers).status_code == 200
+        assert c.get("/api/courses", headers=headers).status_code == 200
+
+        r_grades = c.get("/api/grades", headers=headers)
+        assert r_grades.status_code == 403
+        assert r_grades.json()["detail"]["code"] == "module_disabled"
+
+        r_notifs = c.get("/api/notifications", headers=headers)
+        assert r_notifs.status_code == 403
+        assert r_notifs.json()["detail"]["code"] == "module_disabled"
+
+        c.post("/api/moodle/disconnect", headers=headers)

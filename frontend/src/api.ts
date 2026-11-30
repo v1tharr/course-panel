@@ -42,6 +42,7 @@ export type GradeItem = {
 export type CourseModule = {
   id: number; name: string; modname: string; section: string; url: string;
 };
+export type ModuleId = "courses" | "grades" | "notifications";
 
 export class ApiError extends Error {
   code: string;
@@ -78,7 +79,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  config: () => call<{ dev_mode: boolean; demo_available: boolean; allowed_hosts: string[]; user: { id: number; name: string; dev: boolean } }>("/config"),
+  config: () => call<{ dev_mode: boolean; demo_available: boolean; allowed_hosts: string[]; disabled_modules?: ModuleId[]; user: { id: number; name: string; dev: boolean } }>("/config"),
   session: () => call<{ connected: boolean; connection: Connection | null }>("/session"),
   check: (base_url: string) => call<{ base_url: string; site_name: string; logo_url: string; login_type: number; maintenance: boolean }>("/moodle/check", { method: "POST", body: JSON.stringify({ base_url }) }),
   connect: (body: { base_url?: string; username?: string; password?: string; timezone?: string; demo?: boolean }) =>

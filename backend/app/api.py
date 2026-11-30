@@ -162,6 +162,14 @@ async def _guard(conn: dict[str, Any], exc: MoodleError) -> HTTPException:
     return _fail(exc)
 
 
+def _require_module(name: str) -> None:
+    if name in settings.disabled_modules:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "module_disabled", "message": "Этот раздел отключён в настройках сервера"},
+        )
+
+
 # --- служебное --------------------------------------------------------------
 
 
@@ -171,6 +179,7 @@ async def config(user: TgUser = Depends(current_user)) -> dict[str, Any]:
         "dev_mode": settings.dev_mode,
         "demo_available": settings.dev_mode,
         "allowed_hosts": list(settings.allowed_moodle_hosts),
+        "disabled_modules": sorted(settings.disabled_modules),
         "user": {"id": user.id, "name": user.first_name, "dev": user.dev},
     }
 
@@ -408,6 +417,7 @@ async def notifications(
     limit: int = 30, offset: int = 0, user: TgUser = Depends(current_user)
 ) -> dict[str, Any]:
     """Уведомления Moodle без скрытых в Mini App."""
+    _require_module("notifications")
     conn, client = await _with_client(user)
     try:
         items = await client.list_notifications(
@@ -468,6 +478,7 @@ async def notification_hide(
 @router.get("/courses")
 async def courses_list(user: TgUser = Depends(current_user)) -> dict[str, Any]:
     """Мои курсы Moodle."""
+    _require_module("courses")
     conn, client = await _with_client(user)
     try:
         items = await client.list_courses()
@@ -483,6 +494,7 @@ async def courses_search(
     q: str = "", limit: int = 20, user: TgUser = Depends(current_user)
 ) -> dict[str, Any]:
     """Поиск курсов по каталогу Moodle."""
+    _require_module("courses")
     query = (q or "").strip()
     if len(query) < 2:
         return {"items": []}
@@ -530,6 +542,7 @@ async def course_unenrol(
 @router.get("/grades")
 async def grades_list(user: TgUser = Depends(current_user)) -> dict[str, Any]:
     """Сводная таблица оценок по курсам."""
+    _require_module("grades")
     conn, client = await _with_client(user)
     try:
         items = await client.list_grades()
@@ -543,6 +556,7 @@ async def grades_list(user: TgUser = Depends(current_user)) -> dict[str, Any]:
 @router.get("/courses/{course_id}/grades")
 async def course_grades(course_id: int, user: TgUser = Depends(current_user)) -> dict[str, Any]:
     """Детализация оценок по элементам конкретного курса."""
+    _require_module("grades")
     conn, client = await _with_client(user)
     try:
         items = await client.course_grade_items(course_id)
@@ -558,6 +572,7 @@ async def course_contents(
     course_id: int, refresh: bool = False, user: TgUser = Depends(current_user)
 ) -> dict[str, Any]:
     """Задания, тесты и материалы курса (только названия и ссылки, кэш per-user 15 мин)."""
+    _require_module("courses")
     conn, client = await _with_client(user)
     key = (conn["id"], course_id)
     now_ts = time.monotonic()

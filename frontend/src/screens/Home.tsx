@@ -9,6 +9,9 @@ type Props = {
   conn: Connection;
   unread: number | null;
   notifUnread: number | null;
+  showCourses: boolean;
+  showGrades: boolean;
+  showNotifications: boolean;
   onOpenMessages: () => void;
   onOpenNotifications: () => void;
   onOpenCourses: () => void;
@@ -19,6 +22,9 @@ export function Home({
   conn,
   unread,
   notifUnread,
+  showCourses,
+  showGrades,
+  showNotifications,
   onOpenMessages,
   onOpenNotifications,
   onOpenCourses,
@@ -44,17 +50,19 @@ export function Home({
           >
             {theme === "dark" ? <Sun size={19} strokeWidth={1.7} /> : <Moon size={19} strokeWidth={1.7} />}
           </button>
-          <button
-            type="button"
-            className="icon-btn notif-bell"
-            onClick={onOpenNotifications}
-            aria-label="Уведомления"
-          >
-            <Bell size={20} strokeWidth={1.7} />
-            {!!notifUnread && (
-              <span className="notif-bell-badge">{notifUnread > 99 ? "99+" : notifUnread}</span>
-            )}
-          </button>
+          {showNotifications && (
+            <button
+              type="button"
+              className="icon-btn notif-bell"
+              onClick={onOpenNotifications}
+              aria-label="Уведомления"
+            >
+              <Bell size={20} strokeWidth={1.7} />
+              {!!notifUnread && (
+                <span className="notif-bell-badge">{notifUnread > 99 ? "99+" : notifUnread}</span>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
@@ -74,27 +82,31 @@ export function Home({
         </div>
       </Glass>
 
-      <Glass className="card tap" role="button" tabIndex={0} onClick={onOpenCourses} onKeyDown={(e) => e.key === "Enter" && onOpenCourses()}>
-        <div className="row gap-12">
-          <div className="tile-icon"><BookOpen size={20} strokeWidth={1.6} /></div>
-          <div className="grow">
-            <div className="strong">Мои курсы</div>
-            <div className="muted small">Список курсов, поиск и запись</div>
+      {showCourses && (
+        <Glass className="card tap" role="button" tabIndex={0} onClick={onOpenCourses} onKeyDown={(e) => e.key === "Enter" && onOpenCourses()}>
+          <div className="row gap-12">
+            <div className="tile-icon"><BookOpen size={20} strokeWidth={1.6} /></div>
+            <div className="grow">
+              <div className="strong">Мои курсы</div>
+              <div className="muted small">Список курсов, поиск и запись</div>
+            </div>
+            <ChevronRight size={18} strokeWidth={1.7} className="muted" />
           </div>
-          <ChevronRight size={18} strokeWidth={1.7} className="muted" />
-        </div>
-      </Glass>
+        </Glass>
+      )}
 
-      <Glass className="card tap" role="button" tabIndex={0} onClick={onOpenGrades} onKeyDown={(e) => e.key === "Enter" && onOpenGrades()}>
-        <div className="row gap-12">
-          <div className="tile-icon"><Award size={20} strokeWidth={1.6} /></div>
-          <div className="grow">
-            <div className="strong">Оценки</div>
-            <div className="muted small">Итоговая таблица по курсам</div>
+      {showGrades && (
+        <Glass className="card tap" role="button" tabIndex={0} onClick={onOpenGrades} onKeyDown={(e) => e.key === "Enter" && onOpenGrades()}>
+          <div className="row gap-12">
+            <div className="tile-icon"><Award size={20} strokeWidth={1.6} /></div>
+            <div className="grow">
+              <div className="strong">Оценки</div>
+              <div className="muted small">Итоговая таблица по курсам</div>
+            </div>
+            <ChevronRight size={18} strokeWidth={1.7} className="muted" />
           </div>
-          <ChevronRight size={18} strokeWidth={1.7} className="muted" />
-        </div>
-      </Glass>
+        </Glass>
+      )}
     </div>
   );
 }

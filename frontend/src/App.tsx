@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Home as HomeIcon, MessageCircle, User } from "lucide-react";
 import { api, ApiError } from "./api";
-import type { Connection, Conversation } from "./api";
+import type { Connection, Conversation, ModuleId } from "./api";
 import { ErrorBox, Spinner } from "./components";
 import { Chat } from "./screens/Chat";
 import { Connect } from "./screens/Connect";
@@ -15,7 +15,22 @@ import { Profile } from "./screens/Profile";
 import { inTelegram, tg } from "./tg";
 
 type Tab = "home" | "messages" | "profile" | "notifications" | "courses" | "grades";
-type Boot = { dev: boolean; demo: boolean; hosts: string[] };
+type Boot = { dev: boolean; demo: boolean; hosts: string[]; disabledModules: ModuleId[] };
+
+const HIDDEN_KEY = "cp_hidden_modules";
+const ALL_MODULES: ModuleId[] = ["courses", "grades", "notifications"];
+
+function loadHiddenModules(): ModuleId[] {
+  try {
+    const raw = localStorage.getItem(HIDDEN_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((m): m is ModuleId => ALL_MODULES.includes(m));
+  } catch {
+    return [];
+  }
+}
 
 export function App() {
   const [boot, setBoot] = useState<Boot | null>(null);
@@ -27,11 +42,25 @@ export function App() {
   const [notifUnread, setNotifUnread] = useState<number | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
+  const [hiddenModules, setHiddenModules] = useState<ModuleId[]>(loadHiddenModules);
+
+  const toggleModule = useCallback((id: ModuleId, visible: boolean) => {
+    setHiddenModules((prev) => {
+      const next = visible ? prev.filter((m) => m !== id) : [...new Set([...prev, id])];
+      try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+      return next;
+    });
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
       const [c, s] = await Promise.all([api.config(), api.session()]);
-      setBoot({ dev: c.dev_mode, demo: c.demo_available, hosts: c.allowed_hosts });
+      setBoot({
+        dev: c.dev_mode,
+        demo: c.demo_available,
+        hosts: c.allowed_hosts,
+        disabledModules: c.disabled_modules ?? [],
+      });
       setConn(s.connection);
       setFatal(null);
     } catch (e) {
@@ -40,6 +69,10 @@ export function App() {
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  const showCourses = !boot?.disabledModules.includes("courses") && !hiddenModules.includes("courses");
+  const showGrades = !boot?.disabledModules.includes("grades") && !hiddenModules.includes("grades");
+  const showNotifications = !boot?.disabledModules.includes("notifications") && !hiddenModules.includes("notifications");
 
   useEffect(() => {
     if (!conn || conn.status !== "active") {
@@ -51,11 +84,15 @@ export function App() {
     api.conversations(0, 30)
       .then((r) => { if (alive) setUnread(r.unread_total); })
       .catch(() => { if (alive) setUnread(0); });
-    api.notifications()
-      .then((r) => { if (alive) setNotifUnread(r.unread); })
-      .catch(() => {});
+    if (showNotifications) {
+      api.notifications()
+        .then((r) => { if (alive) setNotifUnread(r.unread); })
+        .catch(() => {});
+    } else {
+      setNotifUnread(null);
+    }
     return () => { alive = false; };
-  }, [conn]);
+  }, [conn, showNotifications]);
 
   // Кнопка «Назад» Telegram закрывает диалог или внутренние разделы Главной.
   useEffect(() => {
@@ -125,13 +162,16 @@ export function App() {
                 conn={conn}
                 unread={unread}
                 notifUnread={notifUnread}
+                showCourses={showCourses}
+                showGrades={showGrades}
+                showNotifications={showNotifications}
                 onOpenMessages={() => setTab("messages")}
                 onOpenNotifications={() => setTab("notifications")}
                 onOpenCourses={() => setTab("courses")}
                 onOpenGrades={() => setTab("grades")}
               />
             )}
-            {tab === "notifications" && (
+            {tab === "notifications" && showNotifications && (
               <Notifications
                 tz={conn.timezone}
                 onBack={() => setTab("home")}
@@ -139,20 +179,29 @@ export function App() {
                 onUnread={setNotifUnread}
               />
             )}
-            {tab === "courses" && (
+            {tab === "courses" && showCourses && (
               <Courses
                 onBack={() => setTab("home")}
                 onAuthLost={authLost}
               />
             )}
-            {tab === "grades" && (
+            {tab === "grades" && showGrades && (
               <Grades
                 onBack={() => setTab("home")}
                 onAuthLost={authLost}
               />
             )}
             {tab === "messages" && <Messages tz={conn.timezone} onOpen={setChat} onAuthLost={authLost} onUnread={setUnread} />}
-            {tab === "profile" && <Profile conn={conn} onChange={refresh} onReconnect={() => setReconnecting(true)} />}
+            {tab === "profile" && (
+              <Profile
+                conn={conn}
+                disabledModules={boot.disabledModules}
+                hiddenModules={hiddenModules}
+                onToggleModule={toggleModule}
+                onChange={refresh}
+                onReconnect={() => setReconnecting(true)}
+              />
+            )}
           </>
         )}
       </main>

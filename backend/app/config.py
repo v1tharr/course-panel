@@ -51,6 +51,23 @@ def _float(raw: str | None, default: float) -> float:
         return default
 
 
+KNOWN_MODULES = frozenset({"courses", "grades", "notifications"})
+
+
+def _module_set(raw: str | None) -> tuple[frozenset[str], list[str]]:
+    out: set[str] = set()
+    unknown: list[str] = []
+    for part in (raw or "").replace(";", ",").split(","):
+        name = part.strip().lower()
+        if not name:
+            continue
+        if name in KNOWN_MODULES:
+            out.add(name)
+        else:
+            unknown.append(name)
+    return frozenset(out), unknown
+
+
 @dataclass(frozen=True)
 class Settings:
     dev_mode: bool
@@ -67,6 +84,7 @@ class Settings:
     moodle_timeout_s: float
     verify_tls: bool
     log_level: str
+    disabled_modules: frozenset[str] = field(default_factory=frozenset)
     warnings: tuple[str, ...] = field(default_factory=tuple)
 
     @property
@@ -118,6 +136,12 @@ class Settings:
             warn.append("ALLOWED_MOODLE_HOSTS пуст: подключение к Moodle будет запрещено.")
 
         proxy = (os.getenv("TELEGRAM_PROXY") or "").strip() or None
+        disabled_modules, unknown_mods = _module_set(os.getenv("DISABLED_MODULES"))
+        if unknown_mods:
+            warn.append(
+                f"DISABLED_MODULES: неизвестные разделы {', '.join(unknown_mods)} "
+                f"(допустимы: {', '.join(sorted(KNOWN_MODULES))})"
+            )
 
         return cls(
             dev_mode=dev_mode,
@@ -134,6 +158,7 @@ class Settings:
             moodle_timeout_s=_float(os.getenv("MOODLE_TIMEOUT_S"), 20.0),
             verify_tls=_bool(os.getenv("MOODLE_VERIFY_TLS"), default=True),
             log_level=(os.getenv("LOG_LEVEL") or "INFO").upper(),
+            disabled_modules=disabled_modules,
             warnings=tuple(warn),
         )
 
