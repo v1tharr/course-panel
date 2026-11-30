@@ -11,21 +11,66 @@ type TgWebApp = {
   HapticFeedback?: { impactOccurred(s: string): void; notificationOccurred(s: string): void };
   themeParams?: Record<string, string>;
   openLink?(url: string): void;
+  setHeaderColor?(color: string): void;
+  setBackgroundColor?(color: string): void;
 };
+
+const THEME_KEY = "cp_theme";
+export type Theme = "light" | "dark";
 
 export const tg = (): TgWebApp | undefined => (window as unknown as { Telegram?: { WebApp?: TgWebApp } }).Telegram?.WebApp;
 
 export const initData = (): string => tg()?.initData ?? "";
 export const inTelegram = (): boolean => !!initData();
 
-export function applyTheme(): void {
+function savedTheme(): Theme | null {
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    return v === "light" || v === "dark" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getTheme(): Theme {
+  const cur = document.documentElement.dataset.theme;
+  if (cur === "light" || cur === "dark") return cur;
+  const saved = savedTheme();
+  if (saved) return saved;
   const w = tg();
   const dark = w?.colorScheme ? w.colorScheme === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  return dark ? "dark" : "light";
+}
+
+export function applyTheme(forced?: Theme): void {
+  const w = tg();
+  const sysDark = w?.colorScheme ? w.colorScheme === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const sysTheme: Theme = sysDark ? "dark" : "light";
+  const theme: Theme = forced ?? savedTheme() ?? sysTheme;
+  document.documentElement.dataset.theme = theme;
+
   const p = w?.themeParams;
-  if (p?.accent_text_color || p?.button_color) {
+  if (theme === sysTheme && (p?.accent_text_color || p?.button_color)) {
     document.documentElement.style.setProperty("--accent", p.button_color || p.accent_text_color);
+  } else {
+    document.documentElement.style.removeProperty("--accent");
   }
+
+  const bg = theme === "dark" ? "#060912" : "#e9eefb";
+  try {
+    w?.setHeaderColor?.(bg);
+    w?.setBackgroundColor?.(bg);
+  } catch {
+    /* старые клиенты */
+  }
+}
+
+export function toggleTheme(): Theme {
+  const next: Theme = getTheme() === "dark" ? "light" : "dark";
+  try { localStorage.setItem(THEME_KEY, next); } catch { /* private mode */ }
+  applyTheme(next);
+  haptic("light");
+  return next;
 }
 
 export function initTelegram(): void {
@@ -38,8 +83,8 @@ export function initTelegram(): void {
     /* старые клиенты */
   }
   applyTheme();
-  w?.onEvent("themeChanged", applyTheme);
-  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+  w?.onEvent("themeChanged", () => applyTheme());
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme());
 }
 
 export function haptic(kind: "light" | "success" | "error" = "light"): void {

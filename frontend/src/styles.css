@@ -440,7 +440,8 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--muted) 
 /* --- уведомления -------------------------------------------------------- */
 
 .notif-hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.notif-bell { position: relative; flex: none; margin-top: 4px; transition: transform .14s ease; }
+.notif-hero-actions { flex: none; margin-top: 4px; }
+.notif-bell { position: relative; flex: none; transition: transform .14s ease; }
 .notif-bell:active { transform: scale(.94); }
 .notif-bell-badge {
   position: absolute; top: -5px; right: -6px;

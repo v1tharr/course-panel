@@ -1,6 +1,9 @@
-import { Award, Bell, BookOpen, ChevronRight, Mail } from "lucide-react";
+import { useState } from "react";
+import { Award, Bell, BookOpen, ChevronRight, Mail, Moon, Sun } from "lucide-react";
 import { Glass } from "../components";
 import type { Connection } from "../api";
+import { getTheme, toggleTheme } from "../tg";
+import type { Theme } from "../tg";
 
 type Props = {
   conn: Connection;
@@ -21,6 +24,8 @@ export function Home({
   onOpenCourses,
   onOpenGrades,
 }: Props) {
+  const [theme, setTheme] = useState<Theme>(() => getTheme());
+
   return (
     <div className="page pad-top">
       <div className="hero left notif-hero">
@@ -29,17 +34,28 @@ export function Home({
           <h1>{conn.site_name || "Moodle"}</h1>
           <div className="muted">{conn.fullname || conn.username}</div>
         </div>
-        <button
-          type="button"
-          className="icon-btn notif-bell"
-          onClick={onOpenNotifications}
-          aria-label="Уведомления"
-        >
-          <Bell size={20} strokeWidth={1.7} />
-          {!!notifUnread && (
-            <span className="notif-bell-badge">{notifUnread > 99 ? "99+" : notifUnread}</span>
-          )}
-        </button>
+        <div className="row gap-8 notif-hero-actions">
+          <button
+            type="button"
+            className="icon-btn notif-bell"
+            onClick={() => setTheme(toggleTheme())}
+            aria-label={theme === "dark" ? "Включить светлую тему" : "Включить тёмную тему"}
+            title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+          >
+            {theme === "dark" ? <Sun size={19} strokeWidth={1.7} /> : <Moon size={19} strokeWidth={1.7} />}
+          </button>
+          <button
+            type="button"
+            className="icon-btn notif-bell"
+            onClick={onOpenNotifications}
+            aria-label="Уведомления"
+          >
+            <Bell size={20} strokeWidth={1.7} />
+            {!!notifUnread && (
+              <span className="notif-bell-badge">{notifUnread > 99 ? "99+" : notifUnread}</span>
+            )}
+          </button>
+        </div>
       </div>
 
       {conn.status !== "active" && (
