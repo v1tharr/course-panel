@@ -63,8 +63,17 @@ CREATE TABLE IF NOT EXISTS pinned_courses (
     UNIQUE(connection_id, course_id)
 );
 
+CREATE TABLE IF NOT EXISTS hidden_courses (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    connection_id INTEGER NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+    course_id     INTEGER NOT NULL,
+    created_at    INTEGER NOT NULL,
+    UNIQUE(connection_id, course_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_hidden_conn ON hidden_notifications(connection_id);
 CREATE INDEX IF NOT EXISTS idx_pinned_conn ON pinned_courses(connection_id);
+CREATE INDEX IF NOT EXISTS idx_hidden_course_conn ON hidden_courses(connection_id);
 CREATE INDEX IF NOT EXISTS idx_sched_due ON scheduled_messages(status, send_at);
 CREATE INDEX IF NOT EXISTS idx_sched_conv ON scheduled_messages(connection_id, conversation_id);
 """
@@ -425,6 +434,29 @@ async def unpin_course(connection_id: int, course_id: int) -> None:
 async def pinned_course_ids(connection_id: int) -> set[int]:
     rows = await many(
         "SELECT course_id FROM pinned_courses WHERE connection_id=?",
+        (connection_id,),
+    )
+    return {int(r["course_id"]) for r in rows}
+
+
+async def hide_course(connection_id: int, course_id: int) -> None:
+    await run(
+        """INSERT OR IGNORE INTO hidden_courses(connection_id, course_id, created_at)
+           VALUES(?,?,?)""",
+        (connection_id, course_id, now()),
+    )
+
+
+async def unhide_course(connection_id: int, course_id: int) -> None:
+    await run(
+        "DELETE FROM hidden_courses WHERE connection_id=? AND course_id=?",
+        (connection_id, course_id),
+    )
+
+
+async def hidden_course_ids(connection_id: int) -> set[int]:
+    rows = await many(
+        "SELECT course_id FROM hidden_courses WHERE connection_id=?",
         (connection_id,),
     )
     return {int(r["course_id"]) for r in rows}

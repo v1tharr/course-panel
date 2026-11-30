@@ -487,12 +487,14 @@ async def courses_list(user: TgUser = Depends(current_user)) -> dict[str, Any]:
     finally:
         await client.aclose()
     pinned = await db.pinned_course_ids(conn["id"])
+    hidden = await db.hidden_course_ids(conn["id"])
     out = []
     for c in items:
         d = c.to_dict()
         d["pinned"] = c.id in pinned
+        d["hidden"] = c.id in hidden
         out.append(d)
-    out.sort(key=lambda d: not d["pinned"])
+    out.sort(key=lambda d: (d["hidden"], not d["pinned"]))
     return {"items": out}
 
 
@@ -511,6 +513,25 @@ async def course_unpin(course_id: int, user: TgUser = Depends(current_user)) -> 
     _require_module("courses")
     conn = await _need_conn(user)
     await db.unpin_course(conn["id"], course_id)
+    return {"ok": True}
+
+
+@router.post("/courses/{course_id}/hide")
+async def course_hide(course_id: int, user: TgUser = Depends(current_user)) -> dict[str, bool]:
+    """Скрывает курс из основного списка (только в Mini App)."""
+    _require_module("courses")
+    conn = await _need_conn(user)
+    await db.unpin_course(conn["id"], course_id)
+    await db.hide_course(conn["id"], course_id)
+    return {"ok": True}
+
+
+@router.delete("/courses/{course_id}/hide")
+async def course_unhide(course_id: int, user: TgUser = Depends(current_user)) -> dict[str, bool]:
+    """Возвращает скрытый курс в основной список."""
+    _require_module("courses")
+    conn = await _need_conn(user)
+    await db.unhide_course(conn["id"], course_id)
     return {"ok": True}
 
 

@@ -115,6 +115,18 @@ def test_courses_search_enrol_unenrol_and_grades(monkeypatch):
         after_unpin = c.get("/api/courses", headers=headers).json()["items"]
         assert all(item["pinned"] is False for item in after_unpin)
 
+        # 10. POST / DELETE /api/courses/{id}/hide — скрытие курсов
+        r_hide = c.post("/api/courses/102/hide", headers=headers)
+        assert r_hide.status_code == 200
+        after_hide = c.get("/api/courses", headers=headers).json()["items"]
+        assert next(item for item in after_hide if item["id"] == 102)["hidden"] is True
+        assert after_hide[-1]["id"] == 102
+
+        r_unhide = c.delete("/api/courses/102/hide", headers=headers)
+        assert r_unhide.status_code == 200
+        after_unhide = c.get("/api/courses", headers=headers).json()["items"]
+        assert all(item["hidden"] is False for item in after_unhide)
+
         c.post("/api/moodle/disconnect", headers=headers)
 
 

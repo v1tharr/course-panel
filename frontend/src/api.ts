@@ -30,7 +30,7 @@ export type Notification = {
 export type Course = {
   id: number; fullname: string; shortname: string; category: string;
   summary: string; progress: number | null; enrolled: boolean; url: string;
-  pinned?: boolean;
+  pinned?: boolean; hidden?: boolean;
 };
 export type CourseGrade = {
   course_id: number; course_name: string; grade: string; raw_grade: string;
@@ -121,6 +121,8 @@ export const api = {
   unenrolCourse: (id: number) => call<{ ok: boolean }>(`/courses/${id}/unenrol`, { method: "POST" }),
   pinCourse: (id: number) => call<{ ok: boolean }>(`/courses/${id}/pin`, { method: "POST" }),
   unpinCourse: (id: number) => call<{ ok: boolean }>(`/courses/${id}/pin`, { method: "DELETE" }),
+  hideCourse: (id: number) => call<{ ok: boolean }>(`/courses/${id}/hide`, { method: "POST" }),
+  unhideCourse: (id: number) => call<{ ok: boolean }>(`/courses/${id}/hide`, { method: "DELETE" }),
   grades: () => call<{ items: CourseGrade[] }>("/grades"),
   courseGrades: (id: number) => call<{ items: GradeItem[] }>(`/courses/${id}/grades`),
   courseContents: (id: number, refresh = false) =>

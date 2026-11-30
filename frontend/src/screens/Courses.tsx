@@ -4,6 +4,8 @@ import {
   BookOpen,
   CheckSquare,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileText,
   FolderOpen,
   Link2,
@@ -40,6 +42,7 @@ export function Courses({ onBack, onAuthLost }: Props) {
   const [items, setItems] = useState<Course[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
 
   // Ленивый просмотр заданий и материалов выбранного курса
   const [selected, setSelected] = useState<Course | null>(null);
@@ -206,7 +209,7 @@ export function Courses({ onBack, onAuthLost }: Props) {
     setItems((cur) => {
       if (!cur) return cur;
       const updated = cur.map((c) => (c.id === course.id ? { ...c, pinned: nextPinned } : c));
-      return [...updated].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+      return [...updated].sort((a, b) => Number(!!a.hidden) - Number(!!b.hidden) || Number(!!b.pinned) - Number(!!a.pinned));
     });
     try {
       if (nextPinned) await api.pinCourse(course.id);
@@ -215,6 +218,27 @@ export function Courses({ onBack, onAuthLost }: Props) {
       setItems(prev);
       if (e instanceof ApiError && e.code === "auth_expired") return onAuthLost();
       setErr(e instanceof ApiError ? e.message : "Не удалось обновить закрепление");
+    }
+  };
+
+  const toggleHide = async (course: Course) => {
+    const nextHidden = !course.hidden;
+    haptic("light");
+    const prev = items;
+    setItems((cur) => {
+      if (!cur) return cur;
+      const updated = cur.map((c) =>
+        c.id === course.id ? { ...c, hidden: nextHidden, pinned: nextHidden ? false : c.pinned } : c
+      );
+      return [...updated].sort((a, b) => Number(!!a.hidden) - Number(!!b.hidden) || Number(!!b.pinned) - Number(!!a.pinned));
+    });
+    try {
+      if (nextHidden) await api.hideCourse(course.id);
+      else await api.unhideCourse(course.id);
+    } catch (e) {
+      setItems(prev);
+      if (e instanceof ApiError && e.code === "auth_expired") return onAuthLost();
+      setErr(e instanceof ApiError ? e.message : "Не удалось обновить видимость курса");
     }
   };
 
@@ -327,6 +351,8 @@ export function Courses({ onBack, onAuthLost }: Props) {
   }
 
   const showSearch = query.trim().length >= 2;
+  const hiddenCount = items ? items.filter((c) => c.hidden).length : 0;
+  const visibleItems = items ? (showHidden ? items : items.filter((c) => !c.hidden)) : null;
 
   return (
     <div className="page pad-top">
@@ -427,10 +453,29 @@ export function Courses({ onBack, onAuthLost }: Props) {
       )}
       {items && items.length > 0 && (
         <div className="stack gap-8">
-          {showSearch && <div className="muted tiny strong section-label">Мои курсы</div>}
+          <div className="row between gap-8">
+            {showSearch ? <div className="muted tiny strong section-label">Мои курсы</div> : <span />}
+            {hiddenCount > 0 && (
+              <button
+                type="button"
+                className="course-hidden-toggle"
+                onClick={() => setShowHidden((v) => !v)}
+              >
+                {showHidden ? <EyeOff size={14} strokeWidth={1.8} /> : <Eye size={14} strokeWidth={1.8} />}
+                <span>{showHidden ? "Скрыть спрятанные" : `Показать скрытые (${hiddenCount})`}</span>
+              </button>
+            )}
+          </div>
+          {visibleItems && visibleItems.length === 0 && (
+            <Empty
+              icon={<EyeOff size={32} strokeWidth={1.4} />}
+              title="Все курсы скрыты"
+              text="Нажмите «Показать скрытые», чтобы вернуть нужные курсы в список."
+            />
+          )}
           <div className="list">
-            {items.map((c) => (
-              <Glass key={c.id} className={`course-card${c.pinned ? " course-pinned" : ""}`}>
+            {visibleItems?.map((c) => (
+              <Glass key={c.id} className={`course-card${c.pinned ? " course-pinned" : ""}${c.hidden ? " course-hidden" : ""}`}>
                 <div className="course-top">
                   <div
                     className="grow col gap-6 tap"
@@ -457,15 +502,28 @@ export function Courses({ onBack, onAuthLost }: Props) {
                       </div>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    className={`course-pin${c.pinned ? " active" : ""}`}
-                    onClick={() => void togglePin(c)}
-                    aria-label={c.pinned ? "Открепить курс" : "Закрепить курс"}
-                    title={c.pinned ? "Открепить" : "Закрепить сверху"}
-                  >
-                    <Pin size={16} strokeWidth={1.8} />
-                  </button>
+                  <div className="row gap-6">
+                    {!c.hidden && (
+                      <button
+                        type="button"
+                        className={`course-pin${c.pinned ? " active" : ""}`}
+                        onClick={() => void togglePin(c)}
+                        aria-label={c.pinned ? "Открепить курс" : "Закрепить курс"}
+                        title={c.pinned ? "Открепить" : "Закрепить сверху"}
+                      >
+                        <Pin size={16} strokeWidth={1.8} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={`course-pin${c.hidden ? " active" : ""}`}
+                      onClick={() => void toggleHide(c)}
+                      aria-label={c.hidden ? "Вернуть курс в список" : "Скрыть курс из вида"}
+                      title={c.hidden ? "Вернуть в список" : "Скрыть из вида"}
+                    >
+                      {c.hidden ? <Eye size={16} strokeWidth={1.8} /> : <EyeOff size={16} strokeWidth={1.8} />}
+                    </button>
+                  </div>
                 </div>
                 <div className="course-actions">
                   <button
