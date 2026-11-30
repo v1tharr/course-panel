@@ -55,6 +55,27 @@ def _allowed(user_id: int) -> bool:
 dp = Dispatcher()
 
 
+def _help_text() -> str:
+    lines = [
+        "Course Panel — компактная панель для Moodle прямо в Telegram.",
+        "",
+        "Что умеет приложение:",
+        "• личные сообщения и отложенная отправка;",
+        "• лента уведомлений и пуши в чат бота;",
+        "• курсы (закрепление, задания, поиск, запись) и оценки.",
+        "",
+        "Быстрые команды в боте:",
+        "/unread — счётчик непрочитанных сообщений и уведомлений",
+    ]
+    if "grades" not in settings.disabled_modules:
+        lines.append("/grades — итоговые оценки по курсам")
+    lines.extend([
+        "/id — узнать свой Telegram ID",
+        "/help — эта справка",
+    ])
+    return "\n".join(lines)
+
+
 @dp.message(Command("id"))
 async def on_id(message: Message) -> None:
     """Доступно всем: человек может узнать свой ID и передать его владельцу."""
@@ -71,7 +92,15 @@ async def on_start(message: Message) -> None:
     if markup is None:
         await message.answer("MINI_APP_URL не настроен.")
         return
-    await message.answer("Course Panel. Нажмите кнопку, чтобы открыть.", reply_markup=markup)
+    await message.answer(_help_text(), reply_markup=markup)
+
+
+@dp.message(Command("help"))
+async def on_help(message: Message) -> None:
+    if not message.from_user or not _allowed(message.from_user.id):
+        await message.answer("Этот бот приватный.")
+        return
+    await message.answer(_help_text(), reply_markup=_open_markup())
 
 
 async def format_unread_reply(telegram_id: int) -> str:
@@ -195,6 +224,7 @@ async def run(stop: asyncio.Event) -> None:
             ]
             if "grades" not in settings.disabled_modules:
                 cmds.append(BotCommand(command="grades", description="Итоговые оценки по курсам"))
+            cmds.append(BotCommand(command="help", description="Справка и список команд"))
             cmds.append(BotCommand(command="id", description="Узнать свой Telegram ID"))
             await _bot.set_my_commands(cmds)
         except Exception as exc:  # noqa: BLE001
