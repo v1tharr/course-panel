@@ -712,6 +712,24 @@ class MoodleRestClient(MoodleClient):
             await self.site_info()
         data = await self._call("core_enrol_get_users_courses", userid=self.user_id)
         rows = data if isinstance(data, list) else (data.get("courses") if isinstance(data, dict) else [])
+
+        moodle_hidden: set[int] = set()
+        try:
+            hdata = await self._call(
+                "core_course_get_enrolled_courses_by_timeline_classification",
+                classification="hidden",
+                limit=0,
+                offset=0,
+            )
+            hrows = hdata.get("courses") if isinstance(hdata, dict) else hdata
+            for h in hrows if isinstance(hrows, list) else []:
+                if isinstance(h, dict) and h.get("id"):
+                    moodle_hidden.add(int(h["id"]))
+        except AuthExpired:
+            raise
+        except MoodleError as exc:
+            log.info("скрытые курсы Moodle недоступны: %s", exc.code)
+
         out: list[Course] = []
         for item in rows if isinstance(rows, list) else []:
             if not isinstance(item, dict):
@@ -731,9 +749,30 @@ class MoodleRestClient(MoodleClient):
                     progress=progress,
                     enrolled=True,
                     url=f"{self.base_url}/course/view.php?id={cid}",
+                    hidden=cid in moodle_hidden,
                 )
             )
         return out
+
+    async def set_course_hidden(self, course_id: int, hidden: bool) -> None:
+        """Пытается сохранить скрытие курса в настройках Moodle (тихий фолбэк при запрете)."""
+        if not self.user_id:
+            await self.site_info()
+        try:
+            await self._call(
+                "core_user_update_user_preferences",
+                userid=self.user_id,
+                preferences=[
+                    {
+                        "type": f"block_myoverview_hidden_course_{course_id}",
+                        "value": "1" if hidden else "",
+                    }
+                ],
+            )
+        except AuthExpired:
+            raise
+        except MoodleError as exc:
+            log.info("запись скрытия курса в Moodle недоступна: %s", exc.code)
 
     async def search_courses(self, query: str, limit: int = 20) -> list[Course]:
         """Поиск курсов по каталогу Moodle."""

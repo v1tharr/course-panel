@@ -339,6 +339,12 @@ class MockMoodleClient(MoodleClient):
         await asyncio.sleep(0.06)
         return [Course(**vars(c)) for c in self.courses.values() if c.enrolled]
 
+    async def set_course_hidden(self, course_id: int, hidden: bool) -> None:  # noqa: D102
+        course = self.courses.get(course_id)
+        if course:
+            course.hidden = hidden
+            self._persist()
+
     async def search_courses(self, query: str, limit: int = 20) -> list[Course]:  # noqa: D102
         await asyncio.sleep(0.06)
         needle = (query or "").strip().lower()

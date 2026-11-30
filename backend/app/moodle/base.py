@@ -87,6 +87,10 @@ class MoodleClient(Protocol):
         """Курсы, на которые записан пользователь."""
         ...
 
+    async def set_course_hidden(self, course_id: int, hidden: bool) -> None:
+        """Синхронизирует скрытие курса с Moodle, если сервер разрешает."""
+        ...
+
     async def search_courses(self, query: str, limit: int = 20) -> list[Course]:
         """Поиск курсов по каталогу Moodle."""
         ...

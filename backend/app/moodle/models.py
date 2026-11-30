@@ -88,6 +88,7 @@ class Course:
     progress: float | None = None
     enrolled: bool = True
     url: str = ""
+    hidden: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
