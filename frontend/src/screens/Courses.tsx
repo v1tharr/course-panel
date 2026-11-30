@@ -10,6 +10,7 @@ import {
   ListChecks,
   LogOut,
   MessageSquare,
+  Pin,
   Plus,
   RefreshCw,
   Search,
@@ -195,6 +196,25 @@ export function Courses({ onBack, onAuthLost }: Props) {
       setLeaveErr(e instanceof ApiError ? e.message : "Не удалось отписаться от курса");
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const togglePin = async (course: Course) => {
+    const nextPinned = !course.pinned;
+    haptic("light");
+    const prev = items;
+    setItems((cur) => {
+      if (!cur) return cur;
+      const updated = cur.map((c) => (c.id === course.id ? { ...c, pinned: nextPinned } : c));
+      return [...updated].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+    });
+    try {
+      if (nextPinned) await api.pinCourse(course.id);
+      else await api.unpinCourse(course.id);
+    } catch (e) {
+      setItems(prev);
+      if (e instanceof ApiError && e.code === "auth_expired") return onAuthLost();
+      setErr(e instanceof ApiError ? e.message : "Не удалось обновить закрепление");
     }
   };
 
@@ -410,15 +430,15 @@ export function Courses({ onBack, onAuthLost }: Props) {
           {showSearch && <div className="muted tiny strong section-label">Мои курсы</div>}
           <div className="list">
             {items.map((c) => (
-              <Glass key={c.id} className="course-card">
-                <div
-                  className="course-top tap"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => openContents(c)}
-                  onKeyDown={(e) => e.key === "Enter" && openContents(c)}
-                >
-                  <div className="grow col gap-6">
+              <Glass key={c.id} className={`course-card${c.pinned ? " course-pinned" : ""}`}>
+                <div className="course-top">
+                  <div
+                    className="grow col gap-6 tap"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openContents(c)}
+                    onKeyDown={(e) => e.key === "Enter" && openContents(c)}
+                  >
                     <div className="strong course-title">{c.fullname}</div>
                     {(c.category || c.shortname) && (
                       <div className="muted tiny">
@@ -437,6 +457,15 @@ export function Courses({ onBack, onAuthLost }: Props) {
                       </div>
                     )}
                   </div>
+                  <button
+                    type="button"
+                    className={`course-pin${c.pinned ? " active" : ""}`}
+                    onClick={() => void togglePin(c)}
+                    aria-label={c.pinned ? "Открепить курс" : "Закрепить курс"}
+                    title={c.pinned ? "Открепить" : "Закрепить сверху"}
+                  >
+                    <Pin size={16} strokeWidth={1.8} />
+                  </button>
                 </div>
                 <div className="course-actions">
                   <button

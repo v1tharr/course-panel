@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, fmtLastAccess, fmtTime, localInputToUtc, tzLabel, utcToLocalInput } from "../api";
+import { api, ApiError, fmtLastAccess, fmtTime, loadDraft, localInputToUtc, saveDraft, tzLabel, utcToLocalInput } from "../api";
 import type { Conversation, MemberInfo, Message, Scheduled } from "../api";
 import { Empty, Glass, Sheet, Spinner } from "../components";
 import { ChevronLeft, Clock, PenLine, Send } from "lucide-react";
@@ -22,7 +22,7 @@ export function Chat({ conv, tz, onBack, onAuthLost }: Props) {
   const [more, setMore] = useState(false);
   const [sched, setSched] = useState<Scheduled[]>([]);
   const [err, setErr] = useState<string | null>(null);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => loadDraft(conv.id));
   const [sending, setSending] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [when, setWhen] = useState("");
@@ -30,6 +30,9 @@ export function Chat({ conv, tz, onBack, onAuthLost }: Props) {
   const [peer, setPeer] = useState<MemberInfo | null>(null);
   const [peerOpen, setPeerOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { setText(loadDraft(conv.id)); }, [conv.id]);
+  useEffect(() => { saveDraft(conv.id, text); }, [conv.id, text]);
 
   const load = async () => {
     setErr(null); setMsgs(null);

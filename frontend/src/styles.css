@@ -505,7 +505,19 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--muted) 
   border-radius: 19px; padding: 14px 15px;
   display: flex; flex-direction: column; gap: 12px;
 }
+.course-pinned { border-color: color-mix(in srgb, var(--accent) 40%, var(--stroke-soft)); }
 .course-top { display: flex; align-items: flex-start; gap: 10px; }
+.course-pin {
+  flex: none; width: 30px; height: 30px; border-radius: 10px;
+  display: grid; place-items: center; color: var(--muted); opacity: .65;
+  transition: color .15s ease, opacity .15s ease, background .15s ease, transform .15s ease;
+}
+.course-pin.active {
+  color: var(--accent); opacity: 1;
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.course-pin:active { transform: scale(.92); }
+.draft-tag { color: var(--danger); font-weight: 600; }
 .course-title { font-size: 15px; line-height: 1.35; }
 .course-prog-row { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
 .course-prog-bar {

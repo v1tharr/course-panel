@@ -103,6 +103,18 @@ def test_courses_search_enrol_unenrol_and_grades(monkeypatch):
         assert r_mod3.status_code == 200
         assert r_mod3.json()["cached"] is False
 
+        # 9. POST / DELETE /api/courses/{id}/pin — закреплённые сверху
+        r_pin = c.post("/api/courses/103/pin", headers=headers)
+        assert r_pin.status_code == 200
+        after_pin = c.get("/api/courses", headers=headers).json()["items"]
+        assert after_pin[0]["id"] == 103
+        assert after_pin[0]["pinned"] is True
+
+        r_unpin = c.delete("/api/courses/103/pin", headers=headers)
+        assert r_unpin.status_code == 200
+        after_unpin = c.get("/api/courses", headers=headers).json()["items"]
+        assert all(item["pinned"] is False for item in after_unpin)
+
         c.post("/api/moodle/disconnect", headers=headers)
 
 
@@ -144,3 +156,29 @@ def test_disabled_modules_config_and_guard(monkeypatch):
         assert r_notifs.json()["detail"]["code"] == "module_disabled"
 
         c.post("/api/moodle/disconnect", headers=headers)
+
+
+def test_bot_quick_commands_unread_and_grades(monkeypatch):
+    import asyncio
+
+    import app.bot as bot_mod
+    from app import db
+
+    async def _run():
+        await db.upsert_connection(603, "mock://demo", "x", 1, "u", "U", "S", "UTC")
+        try:
+            u_text = await bot_mod.format_unread_reply(603)
+            assert "Непрочитанных сообщений" in u_text
+            assert "Непрочитанных уведомлений" in u_text
+
+            g_text = await bot_mod.format_grades_reply(603)
+            assert "Базы данных и SQL — 85,00" in g_text
+
+            cfg_disabled = dataclasses.replace(bot_mod.settings, disabled_modules=frozenset({"grades"}))
+            monkeypatch.setattr(bot_mod, "settings", cfg_disabled)
+            assert "отключён" in await bot_mod.format_grades_reply(603)
+        finally:
+            await db.delete_connection(603)
+
+    with TestClient(app):
+        asyncio.run(_run())

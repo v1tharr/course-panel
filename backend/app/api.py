@@ -477,7 +477,7 @@ async def notification_hide(
 
 @router.get("/courses")
 async def courses_list(user: TgUser = Depends(current_user)) -> dict[str, Any]:
-    """Мои курсы Moodle."""
+    """Мои курсы Moodle (закреплённые сверху)."""
     _require_module("courses")
     conn, client = await _with_client(user)
     try:
@@ -486,7 +486,32 @@ async def courses_list(user: TgUser = Depends(current_user)) -> dict[str, Any]:
         raise await _guard(conn, exc) from exc
     finally:
         await client.aclose()
-    return {"items": [c.to_dict() for c in items]}
+    pinned = await db.pinned_course_ids(conn["id"])
+    out = []
+    for c in items:
+        d = c.to_dict()
+        d["pinned"] = c.id in pinned
+        out.append(d)
+    out.sort(key=lambda d: not d["pinned"])
+    return {"items": out}
+
+
+@router.post("/courses/{course_id}/pin")
+async def course_pin(course_id: int, user: TgUser = Depends(current_user)) -> dict[str, bool]:
+    """Закрепляет курс сверху в списке (только в Mini App)."""
+    _require_module("courses")
+    conn = await _need_conn(user)
+    await db.pin_course(conn["id"], course_id)
+    return {"ok": True}
+
+
+@router.delete("/courses/{course_id}/pin")
+async def course_unpin(course_id: int, user: TgUser = Depends(current_user)) -> dict[str, bool]:
+    """Открепляет курс."""
+    _require_module("courses")
+    conn = await _need_conn(user)
+    await db.unpin_course(conn["id"], course_id)
+    return {"ok": True}
 
 
 @router.get("/courses/search")

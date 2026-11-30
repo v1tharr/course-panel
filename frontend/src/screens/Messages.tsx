@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, fmtLastAccess, fmtTime } from "../api";
+import { api, ApiError, fmtLastAccess, fmtTime, loadDraft } from "../api";
 import type { Conversation, MemberInfo } from "../api";
 import { Empty, ErrorBox, Sheet, Spinner } from "../components";
 import { Clock, MessageCircle, RefreshCw, Search, X } from "lucide-react";
@@ -186,21 +186,30 @@ export function Messages({ tz, onOpen, onAuthLost, onUnread }: Props) {
         <div className="stack gap-8 search-section">
           <div className="muted tiny strong section-label">Диалоги</div>
           <div className="list">
-          {items.map((c) => (
-            <button key={c.id} className="conv glass" onClick={() => onOpen(c)}>
-              <div className="avatar">{c.name.trim().charAt(0).toUpperCase() || "?"}</div>
-              <div className="grow col">
-                <div className="row between">
-                  <span className="strong ellipsis">{c.name}</span>
-                  <span className="muted tiny">{fmtTime(c.last_time, tz)}</span>
+          {items.map((c) => {
+            const draft = loadDraft(c.id).trim();
+            return (
+              <button key={c.id} className="conv glass" onClick={() => onOpen(c)}>
+                <div className="avatar">{c.name.trim().charAt(0).toUpperCase() || "?"}</div>
+                <div className="grow col">
+                  <div className="row between">
+                    <span className="strong ellipsis">{c.name}</span>
+                    <span className="muted tiny">{fmtTime(c.last_time, tz)}</span>
+                  </div>
+                  <div className="row between gap-8">
+                    <span className="muted small ellipsis">
+                      {draft ? (
+                        <><span className="draft-tag">Черновик: </span>{draft}</>
+                      ) : (
+                        <>{c.has_scheduled && <Clock size={12} strokeWidth={1.8} className="inline-icon" />}{c.last_message || "Нет сообщений"}</>
+                      )}
+                    </span>
+                    {c.unread > 0 && <span className="badge">{c.unread}</span>}
+                  </div>
                 </div>
-                <div className="row between gap-8">
-                  <span className="muted small ellipsis">{c.has_scheduled && <Clock size={12} strokeWidth={1.8} className="inline-icon" />}{c.last_message || "Нет сообщений"}</span>
-                  {c.unread > 0 && <span className="badge">{c.unread}</span>}
-                </div>
-              </div>
-            </button>
-          ))}
+              </button>
+            );
+          })}
           {more && <button className="btn btn-ghost" disabled={loadingMore} onClick={loadMore}>{loadingMore ? "Загружаю…" : "Показать ещё"}</button>}
           </div>
         </div>

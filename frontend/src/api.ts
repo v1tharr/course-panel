@@ -30,6 +30,7 @@ export type Notification = {
 export type Course = {
   id: number; fullname: string; shortname: string; category: string;
   summary: string; progress: number | null; enrolled: boolean; url: string;
+  pinned?: boolean;
 };
 export type CourseGrade = {
   course_id: number; course_name: string; grade: string; raw_grade: string;
@@ -118,6 +119,8 @@ export const api = {
   enrolCourse: (id: number, password = "") =>
     call<{ ok: boolean }>(`/courses/${id}/enrol`, { method: "POST", body: JSON.stringify({ password }) }),
   unenrolCourse: (id: number) => call<{ ok: boolean }>(`/courses/${id}/unenrol`, { method: "POST" }),
+  pinCourse: (id: number) => call<{ ok: boolean }>(`/courses/${id}/pin`, { method: "POST" }),
+  unpinCourse: (id: number) => call<{ ok: boolean }>(`/courses/${id}/pin`, { method: "DELETE" }),
   grades: () => call<{ items: CourseGrade[] }>("/grades"),
   courseGrades: (id: number) => call<{ items: GradeItem[] }>(`/courses/${id}/grades`),
   courseContents: (id: number, refresh = false) =>
@@ -127,14 +130,35 @@ export const api = {
 export function fmtTime(epoch: number, tz: string, withDate = false): string {
   if (!epoch) return "";
   const d = new Date(epoch * 1000);
+  const now = new Date();
+  const yearFmt = new Intl.DateTimeFormat("ru-RU", { year: "numeric", timeZone: tz });
+  const sameYear = yearFmt.format(d) === yearFmt.format(now);
   const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(d);
   if (!withDate) {
-    const now = new Date();
     const sameDay = new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeZone: tz }).format(d) ===
       new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeZone: tz }).format(now);
-    return sameDay ? time : new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", timeZone: tz }).format(d);
+    if (sameDay) return time;
+    const opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", timeZone: tz };
+    if (!sameYear) opts.year = "numeric";
+    return new Intl.DateTimeFormat("ru-RU", opts).format(d);
   }
-  return new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: tz }).format(d);
+  const opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: tz };
+  if (!sameYear) opts.year = "numeric";
+  return new Intl.DateTimeFormat("ru-RU", opts).format(d);
+}
+
+const DRAFT_PREFIX = "cp_draft_";
+
+export function loadDraft(convId: number): string {
+  try { return localStorage.getItem(`${DRAFT_PREFIX}${convId}`) ?? ""; } catch { return ""; }
+}
+
+export function saveDraft(convId: number, text: string): void {
+  try {
+    const key = `${DRAFT_PREFIX}${convId}`;
+    if (text.trim()) localStorage.setItem(key, text);
+    else localStorage.removeItem(key);
+  } catch { /* private mode */ }
 }
 
 /**
