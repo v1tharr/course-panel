@@ -51,7 +51,7 @@ export function Connect({ allowedHosts, demoAvailable, reconnectUrl, onDone }: P
       <div className="hero">
         <img className="hero-badge" src="/icon.svg" alt="" />
         <h1>Course Panel</h1>
-        <p className="muted">Независимый клиент для Moodle™: личные сообщения вашего вуза. Пароль не сохраняется; токен хранится зашифрованным на вашем сервере.</p>
+        <p className="muted">Клиент для Moodle: сообщения, уведомления, курсы и оценки. Пароль не сохраняется; токен хранится зашифрованным на вашем сервере.</p>
       </div>
 
       <Glass className="card stack gap-12">

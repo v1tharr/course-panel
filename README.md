@@ -1,12 +1,10 @@
 # Course Panel
 
-Независимый self-hosted клиент для Moodle™ в виде Telegram Mini App. Общего сервера, общего бота и телеметрии нет: каждый поднимает свой экземпляр через Docker Compose, данные остаются у владельца.
+Self-hosted клиент для Moodle в виде Telegram Mini App. Общего сервера, общего бота и телеметрии нет: каждый поднимает свой экземпляр через Docker Compose, данные остаются у владельца.
 
 - **Стек:** React + TypeScript + Vite · FastAPI · SQLite · aiogram 3 · Docker Compose.
 - **Один контейнер:** HTTP API, Telegram-бот, планировщик и опрос уведомлений работают в одном процессе.
 - **Доступ:** белый список Telegram ID (`ALLOWED_TELEGRAM_IDS`), у каждого пользователя своё подключение к Moodle.
-
-> Moodle™ — товарный знак Moodle Pty Ltd. Проект не связан с Moodle Pty Ltd и не одобрен ею.
 
 ## Возможности
 
@@ -74,8 +72,6 @@ cd frontend && npm install && npm run dev
 - **Переписка, курсы, оценки:** запрашиваются из Moodle по требованию и в БД не пишутся (для модулей курса используется короткий per-user кэш в памяти).
 - **В SQLite хранятся:** зашифрованный токен, очередь отложенных сообщений, скрытые уведомления, закреплённые/скрытые курсы и настройки уведомлений.
 
-Правовые заметки (торговые марки, 152-ФЗ, правила вуза) — в [docs/LEGAL.md](docs/LEGAL.md).
-
 ## Структура
 
 ```text
@@ -83,7 +79,7 @@ backend/app/        main.py · api.py · auth.py · bot.py · db.py · worker.py
 backend/app/moodle/ base.py · models.py · rest.py · mock.py · urlcheck.py · errors.py
 backend/tests/      30 тестов (API, очередь, уведомления, курсы/оценки, шифрование, подпись)
 frontend/src/       App.tsx · api.ts · tg.ts · components.tsx · styles.css · screens/{Connect,Home,Messages,Chat,Notifications,Courses,Grades,Profile}.tsx
-docs/               CLOUDFLARE.md · LEGAL.md
+docs/               CLOUDFLARE.md
 ```
 
 ## Лицензия
